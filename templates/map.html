@@ -1,0 +1,139 @@
+{% extends "base.html" %}
+{% block title %}Money map - FinAnalyzer{% endblock %}
+
+{% block content %}
+<header class="page-head">
+    <div><h1>Money map</h1><p>The people and shops your money goes to. Choose a coin to see more.</p></div>
+    <form class="row" id="choices">
+        <div class="field"><label for="kind">Show</label><select id="kind"><option value="debit">Money out</option><option value="credit">Money in</option><option value="">Both</option></select></div>
+        <div class="field"><label for="period">From</label><select id="period"><option value="1">This month</option><option value="3">Last 3 months</option><option value="6" selected>Last 6 months</option><option value="0">All time</option></select></div>
+    </form>
+</header>
+
+<section class="sheet empty" id="nothing" hidden></section>
+<div class="cols wide-left" id="mapArea" hidden>
+    <section class="sheet" aria-label="Map">
+        <div class="map" id="map"></div>
+        <div class="legend map-legend">
+            <span data-for="debit"><i style="--c:var(--out)"></i>Money out</span><span data-for="credit"><i style="--c:var(--in)"></i>Money in</span>
+            <span>Bigger coin: more money</span><span>Thicker line: more payments</span>
+        </div>
+    </section>
+    <section class="sheet" id="side" aria-live="polite"></section>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/map.js') }}"></script>
+<script>
+let entries = [], names = [], chosen = null;
+
+// One item per payee, most money first
+function groupByName(rows) {
+    const found = new Map();
+    for (const t of rows) {
+        const key = payeeKey(t.name);
+        const item = found.get(key) || { key, name: t.name, in: 0, out: 0, rows: [] };
+        item[isOut(t) ? 'out' : 'in'] += t.amount;
+        item.rows.push(t);
+        found.set(key, item);
+    }
+    return [...found.values()].map(item => ({ ...item, total: item.in + item.out })).sort((a, b) => b.total - a.total);
+}
+
+function firstDay() {
+    const months = Number(byId('period').value), now = new Date();
+    return months ? isoDay(new Date(now.getFullYear(), now.getMonth() - months + 1, 1)) : '';
+}
+
+function update() {
+    const kind = byId('kind').value, from = firstDay();
+    names = groupByName(entries.filter(t => (!kind || t.payment_type === kind) && t.date >= from));
+    if (!names.some(n => n.key === chosen)) chosen = null;
+    document.querySelectorAll('[data-for]').forEach(item => { item.hidden = Boolean(kind) && item.dataset.for !== kind; });
+    byId('mapArea').hidden = !names.length;
+    byId('nothing').hidden = names.length > 0;
+    if (!names.length) {
+        return fill('nothing', entries.length ? html`<h3>Nothing in this period</h3><p>Choose a longer period, or show both money in and out.</p>`
+            : html`<h3>Your map is empty</h3><p>Add a few payments and the people and shops appear here.</p><a class="btn main" href="/upload">Add receipts</a>`);
+    }
+    drawMap(byId('map'), names);
+    select(chosen);
+}
+
+function select(key) {
+    chosen = key;
+    byId('map').classList.toggle('picked', [...document.querySelectorAll('.coin')].some(coin => coin.dataset.key === key));
+    document.querySelectorAll('.coin').forEach(coin => coin.setAttribute('aria-pressed', coin.dataset.key === key));
+    const item = names.find(n => n.key === key);
+    if (item) drawDetails(item); else drawList();
+}
+
+function drawList() {
+    const total = sum(names, n => n.total), top = names.slice(0, 3);
+    const word = { debit: 'what you paid', credit: 'what you received' }[byId('kind').value] || 'the money moved';
+    fill('side', html`<h2>${plural(names.length, 'name')}, ${money(total)}</h2>
+        ${names.length > 3 ? html`<p class="soft">${top.map(n => n.name).join(', ')} make up ${Math.round(sum(top, n => n.total) / total * 100)}% of ${word}.</p>` : ''}
+        <ul class="name-list">${names.map(n => html`<li><button type="button" data-key="${n.key}"><span>${n.name}</span><b class="num">${money(n.total)}</b></button></li>`)}</ul>`);
+}
+
+function drawDetails(item) {
+    const rows = [...item.rows].sort((a, b) => (b.date + b.time).localeCompare(a.date + a.time));
+    const months = totalByMonth(rows);
+    fill('side', html`<button class="btn small" type="button" data-back>All names</button>
+        <h2 style="margin-top:1rem">${item.name}</h2><p class="soft">${categoryLabel(rows[0].payee_type)}</p>
+        <dl class="facts">${item.out ? html`<div><dt>You paid</dt><dd class="out">${money(item.out)}</dd></div>` : ''}${item.in ? html`<div><dt>You received</dt><dd class="in">${money(item.in)}</dd></div>` : ''}
+            <div><dt>Payments</dt><dd>${rows.length}</dd></div>
+            <div><dt>Usual amount</dt><dd>${money(middle(rows.map(t => t.amount)))}</dd></div>
+            <div><dt>Last one</dt><dd>${dayName(rows[0].date)}</dd></div></dl>
+        ${months.length > 1 ? html`<h3 style="margin:1.2rem 0 .2rem">Month by month</h3><div id="itemMonths"></div>` : ''}
+        <a class="btn" style="margin-top:1.2rem" href="/history?search=${encodeURIComponent(item.name)}">${icon('list')} See all entries</a>`);
+    if (months.length > 1) monthChart('itemMonths', months);
+}
+
+// Every month from the first payment to now, so gaps show as gaps
+function totalByMonth(rows) {
+    const now = isoDay(new Date()).slice(0, 7), first = rows.at(-1).date.slice(0, 7), months = [];
+    for (let day = new Date(`${first}-01T00:00`); isoDay(day).slice(0, 7) <= now; day.setMonth(day.getMonth() + 1)) {
+        months.push({ month: isoDay(day).slice(0, 7), in: 0, out: 0 });
+    }
+    rows.forEach(t => { const m = months.find(x => x.month === t.date.slice(0, 7)); if (m) m[isOut(t) ? 'out' : 'in'] += t.amount; });
+    return months.slice(-12);
+}
+const middle = values => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)];
+
+byId('mapArea').addEventListener('click', event => {
+    const target = event.target.closest('[data-key], [data-back]');
+    if (!target) return;
+    const key = target.dataset.key;
+    select(key && key !== chosen ? key : null);
+    // On a phone the details are below the map
+    if (chosen && target.closest('.map') && byId('side').getBoundingClientRect().top > innerHeight * .75) byId('side').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    if (!target.closest('.map')) (byId('side').querySelector('[data-back]') || byId('side').querySelector('[data-key]'))?.focus();
+});
+byId('map').addEventListener('keydown', event => {
+    if (!['Enter', ' '].includes(event.key) || !event.target.closest('[data-key]')) return;
+    event.preventDefault();
+    event.target.closest('[data-key]').dispatchEvent(new MouseEvent('click', { bubbles: true }));
+});
+byId('choices').oninput = update;
+
+let drawnWidth = 0;
+new ResizeObserver(() => {
+    const width = byId('map').clientWidth;
+    if (!width || Math.abs(width - drawnWidth) < 20) return;
+    drawnWidth = width;
+    if (names.length) { drawMap(byId('map'), names); select(chosen); }
+}).observe(byId('map'));
+
+(async () => {
+    const result = await api('/api/transactions');
+    if (result.success) {
+        entries = result.transactions.filter(t => t.date);
+        return update();
+    }
+    byId('nothing').hidden = false;
+    fill('nothing', html`<p>${result.message}</p>`);
+})();
+</script>
+{% endblock %}

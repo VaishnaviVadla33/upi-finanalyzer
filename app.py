@@ -472,7 +472,7 @@ def start_demo():
         session['user_name']  = demo_store.DEMO_NAME
     target = request.args.get('to', '')
     # Only our own pages, so this link cannot send people to another site
-    return redirect(target if target in ('/upload', '/analytics', '/plan', '/history', '/group', '/settings') else '/dashboard')
+    return redirect(target if target in ('/upload', '/analytics', '/plan', '/map', '/history', '/group', '/settings') else '/dashboard')
 
 @app.route('/logout')
 def logout():
@@ -516,6 +516,13 @@ def history():
     return render_template('history.html',
                            user_name=session.get('user_name'),
                            active_page='history')
+
+@app.route('/map')
+@login_required
+def map_page():
+    return render_template('map.html',
+                           user_name=session.get('user_name'),
+                           active_page='map')
 
 @app.route('/plan')
 @login_required

@@ -19,6 +19,7 @@
                 ('dashboard', '/dashboard', 'book', 'Passbook', 'Balance and latest entries'),
                 ('upload', '/upload', 'add', 'Add receipts', 'From screenshots or by hand'),
                 ('analytics', '/analytics', 'chart', 'Spending', 'Where your money goes'),
+                ('map', '/map', 'map', 'Money map', 'Who you pay most'),
                 ('plan', '/plan', 'plan', 'Plan', 'Bills due, safe to spend'),
                 ('history', '/history', 'list', 'All entries', 'Search, fix or download'),
                 ('group', '/group', 'people', 'Groups', 'Family, flatmates, trips'),
@@ -43,11 +44,12 @@
     {% for key, url, icon, name in [('dashboard', '/dashboard', 'book', 'Passbook'), ('history', '/history', 'list', 'Entries'), ('upload', '/upload', 'add', 'Add'), ('analytics', '/analytics', 'chart', 'Spending')] %}
     <a href="{{ url }}" {% if key == 'upload' %}class="add"{% endif %} {% if active_page == key %}aria-current="page"{% endif %}>{{ ui.icon(icon) }}{{ name }}</a>
     {% endfor %}
-    <button type="button" id="moreButton" {% if active_page in ('plan', 'group', 'settings') %}aria-current="true"{% endif %}>{{ ui.icon('more') }}More</button>
+    <button type="button" id="moreButton" {% if active_page in ('map', 'plan', 'group', 'settings') %}aria-current="true"{% endif %}>{{ ui.icon('more') }}More</button>
 </nav>
 <div id="toasts" role="status"></div>
 <template id="guideContent">{{ ui.features() }}</template>
 <template id="moreContent"><div class="guide-list">
+    <a href="/map">{{ ui.icon('map') }}<b>Money map</b><span>The people and shops you pay most</span></a>
     <a href="/plan">{{ ui.icon('plan') }}<b>Plan</b><span>Bills due, safe to spend today</span></a>
     <a href="/group">{{ ui.icon('people') }}<b>Groups</b><span>Family, flatmates, trips</span></a>
     <a href="/settings">{{ ui.icon('settings') }}<b>Settings</b><span>Goal, limits, password, light or dark</span></a>

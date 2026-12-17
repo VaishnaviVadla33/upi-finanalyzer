@@ -17,6 +17,8 @@ in-memory copy, so the demo never reads or writes the real database, sends email
 - **Add receipts**: read up to 10 screenshots at once, check every field, then save. Fields that cannot be read stay blank
 - **Categories that remember**: correct a payee once and later payments start with that category. No AI is used
 - **Duplicate protection**: the 12-digit UTR is read from each receipt, and a repeated payment needs a clear yes
+- **Money map**: an interactive picture of the people and shops you pay. Coin size shows the amount, line width the number
+  of payments. Drawn in SVG without a chart library
 - **Plan**: finds rent, subscriptions and 28-day recharges from past entries, shows what is safe to spend today after
   bills and savings, and forecasts the end of the month
 - **Spending**: months, categories, most-paid names and a weekday by time-of-day map

@@ -97,6 +97,8 @@ byId('list').addEventListener('click', async event => {
         if (result.success) load();
     }
 });
+// Other pages can link here with a name to look for
+filters.elements.search.value = new URLSearchParams(location.search).get('search') || '';
 filters.oninput = () => { limit = PAGE; apply(); };
 filters.onsubmit = event => event.preventDefault();
 filters.onreset = () => setTimeout(filters.oninput);

@@ -230,6 +230,29 @@ input:not([type=checkbox], [type=radio], [type=file]), select, textarea { width:
 .leaf small { display: block; background: var(--cover); color: var(--cover-ink); font-size: .82rem; font-weight: 600; padding: .1rem 0; }
 .leaf b { display: block; font-family: var(--print); font-size: 1.5rem; font-weight: 600; padding: .2rem 0; }
 
+/* ── Money map ──────────────────────────────────────────────────────────── */
+.map svg { display: block; max-width: 100%; height: auto; }
+.map line { stroke: var(--rule-strong); opacity: .55; }
+.map text { text-anchor: middle; fill: var(--ink); font-size: 14px; font-weight: 600; pointer-events: none; }
+.map .coin text:not(.rupee) { paint-order: stroke; stroke: var(--paper); stroke-width: 5px; stroke-linejoin: round; }
+.map .sum { font-weight: 500; fill: var(--ink-soft); font-variant-numeric: tabular-nums; }
+.map .edge { fill: none; stroke: var(--paper); stroke-width: 1.5; stroke-dasharray: 2 4; opacity: .9; pointer-events: none; }
+.map .rupee { fill: var(--paper); font-family: var(--print); }
+.map .you circle:first-child { fill: var(--cover); }
+.map .you .edge { stroke: var(--foil); }
+.map .you text { fill: var(--foil); font-size: 20px; font-weight: 800; font-stretch: 80%; }
+.coin { cursor: pointer; outline: none; animation: coin-in .35s ease-out backwards; animation-delay: calc(var(--i) * 35ms); transition: opacity .15s; }
+.coin rect { fill: transparent; }
+.coin:hover rect { fill: color-mix(in srgb, var(--ink) 6%, transparent); }
+.coin:focus-visible rect, .coin[aria-pressed=true] rect { stroke: var(--action); stroke-width: 2.5; }
+.picked .coin[aria-pressed=false]:not(:hover) { opacity: .45; }
+@keyframes coin-in { from { opacity: 0; } }
+.map-legend { flex-wrap: wrap; gap: .3rem 1.2rem; border-top: 1px solid var(--rule); padding-top: .8rem; margin-top: .6rem; }
+.name-list { margin-top: .8rem; max-height: 32rem; overflow-y: auto; }
+.name-list button { display: flex; justify-content: space-between; gap: 1rem; width: 100%; padding: .6rem .4rem; border: 0; border-bottom: 1px solid var(--rule); background: none; text-align: left; }
+.name-list button:hover { background: var(--paper-shade); }
+.name-list span { min-width: 0; overflow-wrap: anywhere; }
+
 /* ── Guide, dialogs, toasts ─────────────────────────────────────────────── */
 .guide-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: 0 2rem; }
 .guide-list a { display: grid; grid-template-columns: auto 1fr; gap: 0 .8rem; padding: .85rem 0; border-top: 1px solid var(--rule); color: var(--ink); text-decoration: none; align-content: start; }
