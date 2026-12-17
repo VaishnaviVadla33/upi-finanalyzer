@@ -17,6 +17,10 @@
         </ol>
     </section>
 
+    <section id="today" hidden>
+        <dl class="totals" id="todayFacts"></dl>
+    </section>
+
     <div class="cols wide-left">
         <section class="sheet passbook" aria-labelledby="balanceLabel">
             <div class="passbook-top">
@@ -69,6 +73,14 @@
         <div><dt>Money out</dt><dd class="out">${money(now.out)}</dd></div>
         <div><dt>Kept so far</dt><dd>${money(now.in - now.out)}</dd></div>
         <div><dt class="soft">Money out, all of ${monthName(before.month)}</dt><dd class="soft">${money(before.out)}</dd></div>`);
+    byId('today').hidden = !data.transaction_count;
+    const { safe, forecast, bills, month_end: end } = data.plan, next = bills.find(b => b.late <= 10);
+    fill('todayFacts', html`<div><dt>Safe to spend today</dt>${!safe.ready ? html`<dd>₹-</dd><small>Add this month’s money in, or set an amount in your plan</small>`
+            : safe.short ? html`<dd class="out">₹0</dd><small>${money(safe.short)} over this month’s plan</small>`
+            : html`<dd class="${safe.left < 0 ? 'out' : 'in'}">${money(safe.left)}</dd><small>${safe.left < 0 ? `over today’s ${money(safe.share)}` : 'after bills and savings'}</small>`}</div>
+        <div><dt>Next bill</dt>${next ? html`<dd>${money(next.amount)}</dd><small>${next.name}, ${next.late ? 'expected' : 'due'} ${dayName(next.due)}</small>` : html`<dd>None</dd><small>Found after three repeats</small>`}</div>
+        <div class="wide"><dt>${forecast && forecast.keep < 0 ? 'Likely to be short' : 'Likely to keep'}</dt>${forecast ? html`<dd class="${forecast.keep < 0 ? 'out' : ''}">${money(Math.abs(forecast.keep))}</dd><small>by ${dayName(end)}</small>` : html`<dd>₹-</dd><small>Needs two weeks of entries</small>`}</div>
+        <div class="wide" style="align-self:center"><a class="btn" href="/plan">${icon('plan')} See the plan</a></div>`);
     monthChart('trend', data.months);
     barList('categories', Object.entries(data.month_categories).map(([name, value]) => [categoryLabel(name), value]));
 })();

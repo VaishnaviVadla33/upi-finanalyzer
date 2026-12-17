@@ -35,6 +35,7 @@ import demo_store
 import gemini_ocr
 import ledger
 import payees
+import planner
 from receipt_methods import available_methods, extract_transaction_details
 
 app = Flask(__name__, template_folder='templates', static_folder='static')
@@ -471,7 +472,7 @@ def start_demo():
         session['user_name']  = demo_store.DEMO_NAME
     target = request.args.get('to', '')
     # Only our own pages, so this link cannot send people to another site
-    return redirect(target if target in ('/upload', '/analytics', '/history', '/group', '/settings') else '/dashboard')
+    return redirect(target if target in ('/upload', '/analytics', '/plan', '/history', '/group', '/settings') else '/dashboard')
 
 @app.route('/logout')
 def logout():
@@ -515,6 +516,13 @@ def history():
     return render_template('history.html',
                            user_name=session.get('user_name'),
                            active_page='history')
+
+@app.route('/plan')
+@login_required
+def plan_page():
+    return render_template('plan.html',
+                           user_name=session.get('user_name'),
+                           active_page='plan')
 
 @app.route('/group')
 @login_required
@@ -942,9 +950,13 @@ def check_entries():
     return jsonify({'success': True, 'results': results})
 
 
-def category_rules(email):
+def load_settings(email):
     doc = user_settings_collection.document(email).get()
-    return (doc.to_dict().get('category_rules') or []) if doc.exists else []
+    return doc.to_dict() if doc.exists else {}
+
+
+def category_rules(email):
+    return load_settings(email).get('category_rules') or []
 
 
 def remember_categories(email, choices):
@@ -988,10 +1000,68 @@ def dashboard_data():
     if not db:
         return jsonify({'success': False, 'message': 'Database not available.'})
     try:
-        return jsonify({'success': True, 'data': ledger.summarise(load_transactions(session['user_email']))})
+        transactions = load_transactions(session['user_email'])
+        data = ledger.summarise(transactions)
+        data['plan'] = planner.make_plan(transactions, load_settings(session['user_email']))
+        return jsonify({'success': True, 'data': data})
     except Exception as e:
         print(f"Dashboard failed: {type(e).__name__}")
         return jsonify({'success': False, 'message': 'Could not load your passbook. Please try again.'})
+
+
+@app.route('/api/plan')
+@login_required
+def get_plan():
+    """Payments that repeat, what is safe to spend today and a month-end forecast."""
+    if not db:
+        return jsonify({'success': False, 'message': 'Database not available.'})
+    email = session['user_email']
+    try:
+        return jsonify({'success': True, 'plan': planner.make_plan(load_transactions(email), load_settings(email))})
+    except Exception as e:
+        print(f"Plan failed: {type(e).__name__}")
+        return jsonify({'success': False, 'message': 'Could not load your plan. Please try again.'})
+
+
+@app.route('/api/bills', methods=['PUT'])
+@login_required
+def hide_bill():
+    """Mark a repeating payment as not a bill, or bring it back."""
+    data = request.get_json(silent=True) or {}
+    bill_id, name = str(data.get('id') or '')[:200], str(data.get('name') or '')[:120]
+    if not bill_id or not db:
+        return jsonify({'success': False, 'message': 'Could not change that bill.'})
+    email = session['user_email']
+    try:
+        hidden = [h for h in load_settings(email).get('hidden_bills') or [] if h['id'] != bill_id]
+        if data.get('hidden'):
+            hidden.append({'id': bill_id, 'name': name})
+        user_settings_collection.document(email).set({'hidden_bills': hidden[-200:]}, merge=True)
+    except Exception as e:
+        print(f"Hiding a bill failed: {type(e).__name__}")
+        return jsonify({'success': False, 'message': 'Could not change that. Please try again.'})
+    return jsonify({'success': True, 'message': 'Removed from your bills.' if data.get('hidden') else 'Back in your bills.'})
+
+
+@app.route('/api/user-settings/monthly-money', methods=['PUT'])
+@login_required
+def set_monthly_money():
+    """Set how much money there is for a month. Empty means: use the money that came in."""
+    text = str((request.get_json(silent=True) or {}).get('amount') or '').strip()
+    try:
+        amount = round(float(text), 2) if text else 0
+    except ValueError:
+        amount = -1
+    if not 0 <= amount < 1e9 or (text and not amount):
+        return jsonify({'success': False, 'message': 'Enter an amount above zero, or leave it empty.'})
+    if not db:
+        return jsonify({'success': False, 'message': 'Database not available.'})
+    try:
+        user_settings_collection.document(session['user_email']).set({'monthly_money': amount}, merge=True)
+    except Exception as e:
+        print(f"Saving the monthly amount failed: {type(e).__name__}")
+        return jsonify({'success': False, 'message': 'Could not save that. Please try again.'})
+    return jsonify({'success': True, 'message': 'Amount saved.' if amount else 'Using the money that came in this month.'})
 
 
 @app.route('/api/transactions')

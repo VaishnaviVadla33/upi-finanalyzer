@@ -81,7 +81,7 @@ class DemoTests(unittest.TestCase):
         self.real.collection.assert_not_called()
 
     def test_every_page_opens(self):
-        for url in ("/dashboard", "/upload", "/history", "/analytics", "/group", "/settings"):
+        for url in ("/dashboard", "/upload", "/history", "/analytics", "/plan", "/group", "/settings"):
             self.assertEqual(self.client.get(url).status_code, 200, url)
         self.client.get("/logout")
         for url in ("/", "/auth", "/reset-password"):
@@ -106,7 +106,7 @@ class DemoTests(unittest.TestCase):
         self.assertEqual(abs(after["balance"] - before["balance"]), 2 * first["amount"])
 
     def test_demo_link_only_opens_our_pages(self):
-        for target, expected in [("/group", "/group"), ("https://evil.example", "/dashboard"), ("//evil.example", "/dashboard")]:
+        for target, expected in [("/group", "/group"), ("/plan", "/plan"), ("https://evil.example", "/dashboard"), ("//evil.example", "/dashboard")]:
             self.assertEqual(self.client.get("/demo", query_string={"to": target}).location, expected)
 
     def test_visitors_do_not_share_changes(self):

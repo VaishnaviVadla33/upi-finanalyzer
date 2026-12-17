@@ -64,7 +64,7 @@
     </section>
 
     <section class="sheet">
-        <h2>Your data</h2><p class="soft">Download a copy for a spreadsheet, or delete every entry, goal, limit and remembered category. Your account and groups stay.</p><br>
+        <h2>Your data</h2><p class="soft">Download a copy for a spreadsheet, or delete every entry with your goal, limits, plan and remembered categories. Your account and groups stay.</p><br>
         <div class="row"><button class="btn" type="button" id="download">{{ ui.icon('download') }} Download all entries</button>
             <button class="btn danger" type="button" id="deleteAll">{{ ui.icon('bin') }} Delete all entries</button></div>
     </section>
@@ -140,7 +140,7 @@ byId('download').onclick = async () => {
     downloadEntries(`passbook-${isoDay(new Date())}.csv`, result.transactions);
 };
 byId('deleteAll').onclick = () => {
-    const dialog = openDialog('Delete all entries?', html`<form class="form"><p>Every entry, your goal, limits and remembered categories will be deleted. This cannot be undone, so download a copy first if you might need it.</p>
+    const dialog = openDialog('Delete all entries?', html`<form class="form"><p>Every entry, your goal, limits, plan and remembered categories will be deleted. This cannot be undone, so download a copy first if you might need it.</p>
         <div class="field"><label for="confirmDelete">Type DELETE to confirm</label><input id="confirmDelete" autocomplete="off" required pattern="DELETE"></div>
         <div class="dialog-foot"><button class="btn" type="button" data-close>Cancel</button><button class="btn danger">Delete everything</button></div></form>`);
     dialog.querySelector('form').onsubmit = async event => {

@@ -1,0 +1,99 @@
+{% extends "base.html" %}
+{% block title %}Plan - FinAnalyzer{% endblock %}
+
+{% block content %}
+<header class="page-head"><div><h1>Plan</h1><p>What is safe to spend today, and which bills are coming.</p></div></header>
+
+<div class="cols wide-left" id="plan" hidden>
+    <section class="sheet" aria-labelledby="billsTitle">
+        <div class="sheet-head"><div><h2 id="billsTitle">Bills and recharges</h2><p class="soft" id="billsNote"></p></div></div>
+        <ul class="bills" id="bills"></ul>
+        <div id="hidden"></div>
+    </section>
+    <div class="stack">
+        <section class="sheet"><h2>Safe to spend today</h2><div id="safe"></div></section>
+        <section class="sheet"><h2>By the end of the month</h2><div id="forecast"></div></section>
+        <section class="sheet">
+            <h2>Money for the month</h2><br>
+            <form class="form" id="moneyForm">
+                <div class="field"><label for="amount">Your own amount (₹, optional)</label><input id="amount" type="number" min="1" step="1" inputmode="numeric">
+                    <small>Leave it empty to use the money that came in this month. Fill it in if you are paid at the end of the month, or only add payments you make.</small></div>
+                <button class="btn">Save amount</button>
+            </form>
+        </section>
+    </div>
+</div>
+<section class="sheet" id="problem" hidden></section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const EVERY = { month: 'Every month', week: 'Every week' };
+const daysAway = (from, to) => Math.round((new Date(`${to}T00:00`) - new Date(`${from}T00:00`)) / 864e5);
+
+function dueText(bill, today) {
+    if (bill.late > 10) return html`<span class="soft">Not seen since ${dayName(bill.last)}. Still paying it?</span>`;
+    if (bill.late) return html`<b class="out">Expected ${plural(bill.late, 'day')} ago. Add the receipt if you paid it.</b>`;
+    const days = daysAway(today, bill.due);
+    return html`${days === 0 ? 'Due today' : days === 1 ? 'Due tomorrow' : `Due in ${days} days`}`;
+}
+
+function drawBills(plan) {
+    byId('billsNote').textContent = plan.bills.length ? `About ${money(plan.monthly_total)} a month. Found from payments that repeat in your passbook.` : '';
+    fill('bills', plan.bills.length ? plan.bills.map(b => html`<li>
+        <span class="leaf" aria-hidden="true"><small>${monthName(b.due.slice(0, 7))}</small><b>${Number(b.due.slice(8))}</b></span>
+        <div><h3>${b.name}</h3><p>${dueText(b, plan.today)}</p>
+            <p class="soft small">${EVERY[b.every] || `Every ${b.every}`}, paid ${b.times} times${b.change ? html`. <b>Last time it ${b.change > 0 ? 'went up' : 'went down'} by ${money(Math.abs(b.change))}</b>` : ''}</p></div>
+        <b class="num">${b.fixed ? '' : 'about '}${money(b.amount)}</b>
+        <button class="btn small" type="button" data-hide="${b.id}" data-name="${b.name}" aria-label="${b.name} is not a bill">Not a bill</button></li>`)
+        : html`<li class="empty"><h3>No repeating payments yet</h3><p>A bill appears here after you add three payments to the same name, about a month or 28 days apart.</p></li>`);
+    fill('hidden', plan.hidden.length ? html`<details class="chart-data"><summary>${plural(plan.hidden.length, 'payment')} you said ${plan.hidden.length === 1 ? 'is not a bill' : 'are not bills'}</summary>
+        <ul class="people">${plan.hidden.map(h => html`<li><div>${h.name}</div><button class="btn small" type="button" data-show="${h.id}" data-name="${h.name}">Bring back</button></li>`)}</ul></details>` : '');
+}
+
+function drawSafe({ safe, month_end }) {
+    if (!safe.ready) return fill('safe', html`<p class="soft">No money in has been added for this month. Enter your own amount under “Money for the month” to see this.</p>`);
+    const rows = [[safe.source === 'own' ? 'Your amount for the month' : 'Money in this month', safe.money],
+        ['Already spent', -safe.spent], [`Bills still to pay (${safe.bill_count})`, -safe.bills], ['Savings goal', -safe.goal]];
+    fill('safe', html`<p class="balance ${safe.left < 0 || safe.short ? 'out' : ''}">${money(safe.short ? 0 : safe.left)}</p>
+        <p>${safe.short ? html`<b class="out">You are ${money(safe.short)} over this month’s plan.</b>`
+            : safe.left < 0 ? html`Today’s share was ${money(safe.share)} and you have spent ${money(safe.spent_today)}. From tomorrow it is ${money(safe.tomorrow)} a day.`
+            : safe.spent_today ? html`left from today’s ${money(safe.share)}, after spending ${money(safe.spent_today)}.`
+            : html`a day until ${dayName(month_end)}.`}</p>
+        <dl class="facts" style="margin-top:.8rem">${rows.filter(r => r[1] || r === rows[0]).map(([label, value]) => html`<div><dt>${label}</dt><dd>${money(value)}</dd></div>`)}
+            <div><dt><b>Left for ${plural(safe.days_left, 'day')}</b></dt><dd>${money(safe.pool)}</dd></div></dl>
+        <p class="soft small" style="margin-top:.6rem">This uses only the entries you added. It is not your bank balance.</p>`);
+}
+
+function drawForecast({ forecast: f, month_end }) {
+    if (!f) return fill('forecast', html`<p class="soft">A forecast shows once you have two weeks of entries and money for the month.</p>`);
+    const short = f.goal - f.keep;
+    fill('forecast', html`<p>At your usual ${money(f.pace)} a day plus bills, you will have spent about <b class="num">${money(f.spend)}</b> by ${dayName(month_end)}.</p>
+        <dl class="facts"><div><dt>${f.keep < 0 ? 'Short by about' : 'Likely to keep'}</dt><dd class="${f.keep < 0 ? 'out' : 'in'}">${money(Math.abs(f.keep))}</dd></div></dl>
+        ${f.goal ? html`<p class="soft">${short > 0 ? `That is ${money(short)} less than your goal of ${money(f.goal)}.` : `That reaches your goal of ${money(f.goal)}.`}</p>` : ''}`);
+}
+
+async function load() {
+    const result = await api('/api/plan');
+    byId('plan').hidden = !result.success;
+    byId('problem').hidden = result.success;
+    if (!result.success) return fill('problem', html`<p>${result.message}</p>`);
+    drawBills(result.plan);
+    drawSafe(result.plan);
+    drawForecast(result.plan);
+    byId('amount').value = result.plan.safe.source === 'own' ? result.plan.safe.money : '';
+}
+
+byId('plan').addEventListener('click', async event => {
+    const button = event.target.closest('[data-hide], [data-show]');
+    if (!button) return;
+    const id = button.dataset.hide || button.dataset.show;
+    if ((await send(button, '/api/bills', 'PUT', { id, name: button.dataset.name, hidden: Boolean(button.dataset.hide) })).success) load();
+});
+byId('moneyForm').onsubmit = async event => {
+    event.preventDefault();
+    if ((await send(event.submitter, '/api/user-settings/monthly-money', 'PUT', { amount: byId('amount').value })).success) load();
+};
+load();
+</script>
+{% endblock %}
