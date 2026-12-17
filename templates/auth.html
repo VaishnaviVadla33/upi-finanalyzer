@@ -22,7 +22,7 @@
             <!-- Sign In Form -->
             <form id="signinForm" class="auth-form">
                 <div class="form-group"><label class="form-label" for="loginEmail">Email</label><input type="email" id="loginEmail" class="form-input" placeholder="you@example.com" required></div>
-                <div class="form-group"><label class="form-label" for="loginPassword">Password</label><input type="password" id="loginPassword" class="form-input" placeholder="Enter your password" required></div>
+                <div class="form-group"><label class="form-label" for="loginPassword">Password</label><div class="password-wrap"><input type="password" id="loginPassword" class="form-input" placeholder="Enter your password" required><button type="button" class="password-toggle" data-target="loginPassword" aria-label="Show password"><i class="fas fa-eye"></i></button></div></div>
                 <div style="display:flex;justify-content:flex-end;margin-bottom:var(--space-5)">
                     <a href="#" onclick="showTab('forgot');return false" style="font-size:var(--fs-sm);color:var(--accent-light);transition:var(--transition)">Forgot password?</a>
                 </div>
@@ -33,7 +33,7 @@
             <form id="signupForm" class="auth-form" style="display:none">
                 <div class="form-group"><label class="form-label" for="signupName">Full Name</label><input type="text" id="signupName" class="form-input" placeholder="John Doe" required></div>
                 <div class="form-group"><label class="form-label" for="signupEmail">Email</label><input type="email" id="signupEmail" class="form-input" placeholder="you@example.com" required></div>
-                <div class="form-group"><label class="form-label" for="signupPassword">Password</label><input type="password" id="signupPassword" class="form-input" placeholder="6+ characters" required minlength="6">
+                <div class="form-group"><label class="form-label" for="signupPassword">Password</label><div class="password-wrap"><input type="password" id="signupPassword" class="form-input" placeholder="6+ characters" required minlength="6"><button type="button" class="password-toggle" data-target="signupPassword" aria-label="Show password"><i class="fas fa-eye"></i></button></div>
                     <div id="passwordStrength" style="height:3px;background:rgba(255,255,255,.06);border-radius:2px;margin-top:6px;overflow:hidden"><div id="strengthBar" style="height:100%;width:0%;transition:all .3s var(--ease);border-radius:2px"></div></div>
                 </div>
                 <button type="submit" class="btn btn-primary btn-large" style="width:100%"><i class="fas fa-user-plus"></i> Create Account</button>
@@ -66,6 +66,12 @@
 .auth-tab{flex:1;padding:10px;border:none;background:transparent;color:var(--text-muted);font-size:var(--fs-sm);font-weight:500;border-radius:var(--radius-md);cursor:pointer;transition:var(--transition);font-family:var(--ff)}
 .auth-tab.active{background:var(--accent);color:#fff}
 .auth-tab:hover:not(.active){color:var(--text-primary);background:rgba(255,255,255,.06)}
+/* Show/hide password */
+.password-wrap{position:relative}
+.password-wrap .form-input{padding-right:48px}
+.password-wrap .form-input::-ms-reveal{display:none}
+.password-toggle{position:absolute;top:0;right:0;height:100%;width:44px;border:none;background:transparent;color:var(--text-muted);cursor:pointer;border-radius:var(--radius-lg)}
+.password-toggle:hover,.password-toggle:focus-visible{color:var(--accent-light)}
 @media(max-width:768px){.auth-container{grid-template-columns:1fr}.auth-brand{text-align:center}}
 </style>
 {% endblock %}
@@ -81,6 +87,14 @@ function showTab(tab){
     else{document.getElementById('forgotForm').style.display='block'}
 }
 function showAuthMessage(msg,type){const el=document.getElementById('authMessage');el.style.display='flex';el.className='';el.style.background=type==='success'?'var(--success-bg)':'var(--danger-bg)';el.style.color=type==='success'?'var(--success)':'var(--danger)';el.style.border='1px solid '+(type==='success'?'rgba(16,185,129,.2)':'rgba(239,68,68,.2)');el.innerHTML='<i class="fas fa-'+(type==='success'?'circle-check':'circle-exclamation')+'"></i>'+msg}
+
+// Show/hide password
+document.querySelectorAll('.password-toggle').forEach(btn=>btn.addEventListener('click',()=>{
+    const input=document.getElementById(btn.dataset.target),show=input.type==='password';
+    input.type=show?'text':'password';
+    btn.setAttribute('aria-label',show?'Hide password':'Show password');
+    btn.querySelector('i').className=show?'fas fa-eye-slash':'fas fa-eye';
+}));
 
 // Password strength
 document.getElementById('signupPassword').addEventListener('input',(e)=>{const p=e.target.value,bar=document.getElementById('strengthBar');let s=0,c='var(--danger)';if(p.length>=6)s=33;if(p.length>=8&&/[A-Z]/.test(p))s=66;if(p.length>=10&&/[A-Z]/.test(p)&&/[0-9]/.test(p)&&/[^A-Za-z0-9]/.test(p))s=100;
@@ -99,7 +113,7 @@ document.getElementById('signupForm').addEventListener('submit',async(e)=>{e.pre
 // Forgot Password
 document.getElementById('forgotForm').addEventListener('submit',async(e)=>{e.preventDefault();const btn=e.target.querySelector('button[type=submit]'),orig=btn.innerHTML;btn.disabled=true;btn.innerHTML='<span class="spin"></span> Sending...';
     try{const email=document.getElementById('forgotEmail').value;
-    if(typeof firebase!=='undefined'&&firebase.auth){await firebase.auth().sendPasswordResetEmail(email);showAuthMessage('Reset link sent! Check your inbox.','success')}
-    else{showAuthMessage('Reset link sent to '+email,'success')}}catch(err){showAuthMessage(err.message||'Error','error')}finally{btn.disabled=false;btn.innerHTML=orig}});
+    const r=await fetch('/api/forgot-password',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email})});const res=await r.json();
+    showAuthMessage(res.message,res.success?'success':'error')}catch(err){showAuthMessage('Network error','error')}finally{btn.disabled=false;btn.innerHTML=orig}});
 </script>
 {% endblock %}

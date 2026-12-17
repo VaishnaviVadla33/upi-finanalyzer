@@ -24,6 +24,7 @@
                 Do not refresh or go back while processing the image. Wait for the extraction to complete.
             </div>
         </div>
+        {% include '_ocr_method.html' %}
         <div class="upload-zone" id="uploadArea">
             <div class="upload-zone-inner">
                 <div style="width:64px;height:64px;background:rgba(99,102,241,.1);border-radius:var(--radius-xl);display:flex;align-items:center;justify-content:center;margin:0 auto 16px">
@@ -155,7 +156,7 @@
         reader.onload = (e) => { document.getElementById('previewImg').src = e.target.result; document.getElementById('imagePreview').style.display = 'block'; };
         reader.readAsDataURL(file);
 
-        const formData = new FormData(); formData.append('file', file);
+        const formData = new FormData(); formData.append('file', file); addOcrChoice(formData);
         uploadProgress.style.display = 'block'; uploadResult.style.display = 'none';
         let progress = 0;
         const progressInterval = setInterval(() => { progress += Math.random() * 20; if (progress > 90) progress = 90; document.getElementById('progressBar').style.width = progress + '%'; }, 300);
@@ -165,7 +166,14 @@
             clearInterval(progressInterval); document.getElementById('progressBar').style.width = '100%';
             setTimeout(() => {
                 uploadProgress.style.display = 'none';
-                if (result.success) { showResult('Receipt analyzed! Data extracted and filled below.', 'success'); fillForm(result.data); }
+                if (result.success) {
+                    const missing = ['name', 'amount', 'date'].filter(field => !result.data[field]);
+                    const note = result.data.note ? ` ${result.data.note}` : '';
+                    if (missing.length) showResult(`Could not read: ${missing.join(', ')}. Please fill in the blanks below.${note}`, 'error');
+                    else if (note) showResult(note, 'error');
+                    else showResult('Receipt analyzed! Data extracted and filled below.', 'success');
+                    fillForm(result.data);
+                }
                 else { showResult(result.message || 'Failed to process image', 'error'); }
                 isUploading = false;
             }, 500);
@@ -178,9 +186,12 @@
         document.getElementById('amount').value = data.amount || '';
         document.getElementById('payment_type').value = data.payment_type || 'debit';
         document.getElementById('payee_type').value = data.payee_type || 'Other';
-        document.getElementById('date').value = data.date || new Date().toISOString().split('T')[0];
+        document.getElementById('date').value = data.date || '';
         
-        if (data.time) {
+        if (!data.time) {
+            // Leave it blank so a wrong time is not saved by accident
+            ['timeHour', 'timeMinute', 'time'].forEach(id => document.getElementById(id).value = '');
+        } else {
             // Convert 24-hour time to 12-hour format
             const [hours24, minutes] = data.time.split(':');
             let hours = parseInt(hours24);

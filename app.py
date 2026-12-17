@@ -21,6 +21,7 @@ from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
 import ssl
 import certifi
+import requests
 import urllib3
 
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
@@ -39,170 +40,8 @@ from dashboard_helpers import (
     get_top_time_intervals,
 )
 
-# ── Rupee normalization ────────────────────────────────────────────────────────
-# OCR misreads ₹ as: 2, 3, 7, 1, Z, %, $, @, ¥, 8, S, £, R, 5, and sometimes
-# leaves no symbol at all but puts a space before the digits.
-# Strategy: after basic cleanup, replace any of these characters that are
-# immediately followed by digits (with optional space) → ₹
-_RUPEE_NOISE = re.compile(r'(?<!\w)'           # not preceded by a word char (avoid mid-word hits)
-                         r'[₹Rs23781Z%$@¥£SR5]'  # expanded misread set + real symbol
-                         r'\.?'               # optional dot (Rs. style)
-                         r'\s?'               # optional space
-                         r'(?=\d)'            # must be followed by a digit
-                         )
-
-def normalize_rupee(text: str) -> str:
-    """Replace all OCR-garbled rupee symbols with ₹."""
-    return _RUPEE_NOISE.sub('₹', text)
-
-# ── Amount extraction ─────────────────────────────────────────────────────────
-# After normalizing, all real amounts start with ₹.
-# UPI receipts always show the amount right after "Paid to <Name>" or
-# "Received from <Name>" on the SAME line or the next.
-# The "Debited from XXXXXXX4090  ₹200" line is a confirmation duplicate —
-# we want the FIRST occurrence, not the bank-account-debit line.
-_AMOUNT_RE = re.compile(r'₹\s*(\d{1,3}(?:,\d{3})*(?:\.\d{1,2})?)')
-
-def extract_amount(text: str) -> str:
-    """Extract amount - PRIORITIZE comma-separated amounts, then any amount with ₹"""
-    # High priority: comma-separated amounts
-    amount_patterns = [
-        (r'₹\s*(\d{1,3}(?:,\d{3})+)', 'high'),  # ₹1,500
-        (r'Rs\.?\s*(\d{1,3}(?:,\d{3})+)', 'high'),  # Rs.1,500
-        # Medium priority: amounts with rupee symbol (2-6 digits)
-        (r'₹\s*(\d{2,6})', 'medium'),  # ₹500 or ₹1500
-        (r'Rs\.?\s*(\d{2,6})', 'medium'),  # Rs.500
-        # Low priority: standalone amounts
-        (r'(?:Amount|Total)[:\s]*₹?\s*(\d{1,3}(?:,\d{3})+)', 'low'),
-        (r'(?:Amount|Total)[:\s]*₹?\s*(\d{2,6})', 'low'),
-    ]
-    
-    found_amounts = []
-    for pattern, priority in amount_patterns:
-        for match in re.finditer(pattern, text, re.I):
-            try:
-                amount_str = match.group(1).replace(',', '')
-                amount = float(amount_str)
-                if 10 <= amount <= 10_000_000:  # Reasonable amount range
-                    found_amounts.append((amount, priority, pattern))
-            except ValueError:
-                continue
-    
-    # Select the best amount based on priority
-    if found_amounts:
-        # Sort by priority (high > medium > low), then by amount (larger is more likely correct)
-        priority_order = {'high': 0, 'medium': 1, 'low': 2}
-        found_amounts.sort(key=lambda x: (priority_order[x[1]], -x[0]))
-        best_amount = found_amounts[0][0]
-        return str(best_amount)
-    
-    # If still no amount, look for any comma-separated number OR any 2-6 digit number
-    comma_numbers = re.findall(r'\b(\d{1,3}(?:,\d{3})+)\b', text)
-    for num_str in comma_numbers:
-        try:
-            amount = float(num_str.replace(',', ''))
-            if 10 <= amount <= 10_000_000:
-                return str(amount)
-        except ValueError:
-            continue
-    
-    # Last resort: find any reasonable number
-    all_numbers = re.findall(r'\b(\d{2,6})\b', text)
-    for num in all_numbers:
-        try:
-            amount = float(num)
-            # Skip transaction IDs and phone numbers (too long)
-            if 10 <= amount <= 100000:
-                return str(amount)
-        except ValueError:
-            continue
-    
-    return '0'
-
-# ── Name extraction ────────────────────────────────────────────────────────────
-# UPI receipts structure:
-#   "Paid to"          → next non-empty line or rest of same line is the name
-#   "Received from"    → same
-#   "From"             → same
-# After grabbing the candidate, strip:
-#   - phone numbers (10+ digits)
-#   - amounts (₹ or comma-number patterns)
-#   - common OCR artifacts (leading rh/th/lh, trailing sa/ot etc.)
-#   - anything that's mostly digits
-_NAME_ANCHORS = [
-    (re.compile(r'paid\s+to[:\s]*(.*)$',         re.I), 1),
-    (re.compile(r'received\s+from[:\s]*(.*)$',    re.I), 1),
-    (re.compile(r'from[:\s]+(.+)$',               re.I), 1),
-    (re.compile(r'to[:\s]+([A-Z].+)$',            re.I), 1),
-    (re.compile(r'pay\s+to[:\s]*(.*)$',           re.I), 1),
-]
-
-_PHONE_RE    = re.compile(r'\+?\d[\d\s\-]{8,}')
-_DIGIT_HEAVY = re.compile(r'^\s*[\d\W]+\s*$')          # line is mostly digits/symbols
-_OCR_LEAD    = re.compile(r'^(rh|th|lh|ih|1h|Il)\s*', re.I)
-_OCR_TRAIL   = re.compile(r'\s+(sa|ot|at|et|it|ut|Sa)$', re.I)
-_NOISE_CHARS = re.compile(r'[^A-Za-z\s&.\'-]')         # keep only name chars
-_EMOJI_RE    = re.compile(r'[\U0001F600-\U0001F64F\U0001F300-\U0001F5FF\U0001F680-\U0001F6FF\U0001F1E0-\U0001F1FF\U00002600-\U000027BF\U0001F900-\U0001F9FF\U0001F018-\U0001F270]')  # emoji patterns
-
-def _clean_name_candidate(raw: str) -> str:
-    """Strip noise from a name candidate string."""
-    raw = _AMOUNT_RE.sub('', raw)           # remove ₹ amounts
-    raw = _PHONE_RE.sub('', raw)            # remove phone numbers
-    raw = _EMOJI_RE.sub('', raw)            # remove emojis
-    raw = _OCR_LEAD.sub('', raw)            # leading OCR artifacts
-    raw = _OCR_TRAIL.sub('', raw)           # trailing OCR artifacts
-    raw = _NOISE_CHARS.sub(' ', raw)        # keep only name-legal chars
-    raw = re.sub(r'\s{2,}', ' ', raw)      # collapse whitespace
-    return raw.strip()
-
-def extract_name(text: str, payment_type: str) -> str:
-    """Extract payee/payer name using anchor-relative line scanning."""
-    lines = [l.strip() for l in text.splitlines()]
-    
-    for i, line in enumerate(lines):
-        for anchor_re, _ in _NAME_ANCHORS:
-            m = anchor_re.search(line)
-            if not m:
-                continue
-            
-            # Candidate is text after the anchor on the same line
-            candidate = m.group(1).strip()
-            
-            # If the same line had nothing useful, try the next lines
-            if not candidate or _DIGIT_HEAVY.match(candidate):
-                for j in range(i+1, min(i+4, len(lines))):
-                    next_line = lines[j]
-                    # Skip lines that are clearly not names
-                    if not next_line:
-                        continue
-                    if _DIGIT_HEAVY.match(next_line):
-                        continue
-                    if re.search(r'(transaction|UTR|UPI|ref|bank|HDFC|SBI|ICICI|axis|amount|debited|credited|transfer)', next_line, re.I):
-                        continue
-                    candidate = next_line
-                    break
-            
-            if not candidate:
-                continue
-            
-            # Take only the first line of multi-line candidate
-            candidate = candidate.split('\n')[0]
-            
-            # Additional cleaning before the main clean function
-            # Remove common OCR artifacts that appear before names
-            candidate = re.sub(r'^[^\w\s]*', '', candidate)  # remove leading non-word chars
-            candidate = re.sub(r'[^\w\s]*$', '', candidate)  # remove trailing non-word chars
-            
-            cleaned = _clean_name_candidate(candidate)
-            
-            # Must be at least 2 chars, not all digits, and contain at least one letter
-            if len(cleaned) >= 2 and not cleaned.isdigit() and re.search(r'[A-Za-z]', cleaned):
-                # Final validation: name shouldn't be mostly numbers or symbols
-                letter_count = len(re.findall(r'[A-Za-z]', cleaned))
-                if letter_count >= len(cleaned) * 0.5:  # at least 50% letters
-                    return cleaned
-    
-    return ''
+import gemini_ocr
+from receipt_methods import available_methods, extract_transaction_details
 
 app = Flask(__name__, template_folder='templates', static_folder='static')
 
@@ -610,6 +449,8 @@ def group_dashboard():
 @login_required
 def upload_page():
     return render_template('upload.html',
+                           ocr_methods=available_methods(),
+                           cloud_available=gemini_ocr.available(),
                            user_name=session.get('user_name'),
                            active_page='upload')
 
@@ -617,6 +458,8 @@ def upload_page():
 @login_required
 def upload_bulk_page():
     return render_template('upload_multiple.html',
+                           ocr_methods=available_methods(),
+                           cloud_available=gemini_ocr.available(),
                            user_name=session.get('user_name'),
                            active_page='upload')
 
@@ -660,6 +503,56 @@ def firebase_config_route():
     return jsonify(FIREBASE_CLIENT_CONFIG)
 
 
+class FirebaseAuthError(Exception):
+    """Firebase Auth rejected a request. str(error) is Firebase's error code."""
+
+
+def call_firebase_auth(action, payload):
+    """Call the Firebase Auth REST API and return its JSON reply."""
+    response = requests.post(
+        f'https://identitytoolkit.googleapis.com/v1/accounts:{action}',
+        params={'key': os.getenv('FIREBASE_API_KEY')},
+        json=payload,
+        timeout=10,
+    )
+    body = response.json()
+    if response.status_code != 200:
+        # Messages look like "WEAK_PASSWORD : Password should be ..."
+        message = body.get('error', {}).get('message', 'UNKNOWN')
+        raise FirebaseAuthError(message.split(' ')[0])
+    return body
+
+
+def check_login_password(email, password, user_data):
+    """
+    Return True if the password is right for this account.
+
+    Password resets happen in Firebase, so once someone has completed a reset
+    (which verifies their email) Firebase holds the current password. Unverified
+    Firebase users are ignored: anyone can create one for an email they don't own.
+    """
+    stored_hash = user_data.get('password', '')
+    try:
+        firebase_user = auth.get_user_by_email(email)
+    except auth.UserNotFoundError:
+        return verify_password(password, stored_hash)
+
+    has_password = any(p.provider_id == 'password' for p in firebase_user.provider_data)
+    if not (firebase_user.email_verified and has_password):
+        return verify_password(password, stored_hash)
+
+    try:
+        call_firebase_auth('signInWithPassword', {'email': email, 'password': password})
+    except FirebaseAuthError as e:
+        if str(e) in ('INVALID_LOGIN_CREDENTIALS', 'INVALID_PASSWORD', 'EMAIL_NOT_FOUND'):
+            return False
+        raise
+
+    if not verify_password(password, stored_hash):
+        users_collection.document(email).update({'password': hash_password(password)})
+    return True
+
+
 @app.route('/login', methods=['POST'])
 def login():
     try:
@@ -688,17 +581,17 @@ def login():
                 'field'  : 'email'
             })
 
-        user_data   = doc.to_dict()
-        stored_hash = user_data.get('password', '')
+        user_data = doc.to_dict()
 
-        if not stored_hash:
-            return jsonify({
-                'success': False,
-                'message': 'Please reset your password using "Forgot password".',
-                'field'  : 'password'
-            })
+        try:
+            password_ok = check_login_password(email, password, user_data)
+        except Exception as e:
+            print(f"Login check failed: {type(e).__name__} {e if isinstance(e, FirebaseAuthError) else ''}")
+            if str(e) == 'TOO_MANY_ATTEMPTS_TRY_LATER':
+                return jsonify({'success': False, 'message': 'Too many attempts. Please wait a few minutes and try again.'})
+            return jsonify({'success': False, 'message': 'Login failed. Please try again.'})
 
-        if not verify_password(password, stored_hash):
+        if not password_ok:
             return jsonify({
                 'success': False,
                 'message': 'Wrong password. Please try again.',
@@ -787,47 +680,34 @@ def register():
 # ── Forgot password ───────────────────────────────────────────────────────────
 @app.route('/api/forgot-password', methods=['POST'])
 def forgot_password():
-    """
-    Verifies email exists in Firestore, then ensures a Firebase Auth user exists
-    so the frontend can call sendPasswordResetEmail() via Firebase Client SDK.
-    """
+    """Send a Firebase password reset email if the account exists."""
     try:
         body  = request.get_json(silent=True) or {}
         email = body.get('email', '').strip().lower()
 
-        if not email or not valid_email(email):
+        if not valid_email(email):
             return jsonify({'success': False, 'message': 'Please enter a valid email address.'})
-
         if not db or users_collection is None:
             return jsonify({'success': False, 'message': 'Service temporarily unavailable.'})
 
-        try:
-            doc = users_collection.document(email).get()
-        except Exception as e:
-            return jsonify({'success': False, 'message': 'Something went wrong. Please try again.'})
+        doc = users_collection.document(email).get()
+        if doc.exists:
+            # Accounts live in Firestore, so the Firebase Auth user may not exist yet
+            try:
+                auth.get_user_by_email(email)
+            except auth.UserNotFoundError:
+                auth.create_user(email=email, display_name=doc.to_dict().get('name') or None)
+            call_firebase_auth('sendOobCode', {'requestType': 'PASSWORD_RESET', 'email': email})
 
-        if not doc.exists:
-            # Always return success to avoid email enumeration
-            return jsonify({'success': True, 'message': 'ok'})
-
-        user_data = doc.to_dict()
-
-        # Ensure user exists in Firebase Auth so reset email can be sent
-        try:
-            auth.get_user_by_email(email)
-        except auth.UserNotFoundError:
-            auth.create_user(
-                email=email,
-                display_name=user_data.get('name', ''),
-                email_verified=False
-            )
-        except Exception as e:
-            pass
-
-        return jsonify({'success': True, 'message': 'ok'})
+        # Same reply either way, so this cannot be used to find registered emails
+        return jsonify({
+            'success': True,
+            'message': 'If this email has an account, a reset link is on its way. Check your spam folder too.'
+        })
 
     except Exception as e:
-        return jsonify({'success': False, 'message': 'Something went wrong. Please try again.'})
+        print(f"Password reset email failed: {type(e).__name__} {e if isinstance(e, FirebaseAuthError) else ''}")
+        return jsonify({'success': False, 'message': 'Could not send the reset email. Please try again later.'})
 
 
 # ── Reset password page ───────────────────────────────────────────────────────
@@ -842,20 +722,31 @@ def reset_password_page():
             oob_code=oob_code
         )
 
-    # POST — sync new password to Firestore after Firebase Auth confirms it
+    # POST: Firebase checks the emailed code and tells us which account it belongs to.
+    # Never trust an email address sent by the browser here.
     try:
         body         = request.get_json(silent=True) or {}
-        email        = body.get('email', '').strip().lower()
+        oob_code     = body.get('oobCode', '')
         new_password = body.get('password', '')
 
-        if not email or not new_password:
+        if not oob_code or not new_password:
             return jsonify({'success': False, 'message': 'Missing required fields.'})
         if len(new_password) < 8:
             return jsonify({'success': False, 'message': 'Password must be at least 8 characters.'})
         if not db or users_collection is None:
             return jsonify({'success': False, 'message': 'Service unavailable.'})
 
-        users_collection.document(email).update({
+        try:
+            account = call_firebase_auth('resetPassword', {'oobCode': oob_code, 'newPassword': new_password})
+        except FirebaseAuthError as e:
+            messages = {
+                'EXPIRED_OOB_CODE': 'This link has expired. Please request a new one.',
+                'INVALID_OOB_CODE': 'This link is invalid or has already been used.',
+                'WEAK_PASSWORD'   : 'Password is too weak. Please choose a stronger one.',
+            }
+            return jsonify({'success': False, 'message': messages.get(str(e), 'Failed to update password. Please try again.')})
+
+        users_collection.document(account['email'].lower()).update({
             'password': hash_password(new_password),
         })
         return jsonify({'success': True, 'message': 'Password updated. You can now sign in.'})
@@ -872,7 +763,11 @@ def upload_transaction():
         file = request.files.get('file') or request.files.get('image')
         if not file or file.filename == '':
             return jsonify({'success': False, 'message': 'No file uploaded.'})
-        extracted = extract_transaction_details(file)
+        extracted = extract_transaction_details(
+            file,
+            method=request.form.get('method', 'auto'),
+            allow_cloud=request.form.get('allow_cloud') == 'true',
+        )
         return jsonify({'success': True, 'message': 'File processed.', 'data': extracted})
     except Exception as e:
         return jsonify({'success': False, 'message': str(e)})
@@ -1280,106 +1175,6 @@ def analytics_data():
         }})
     except Exception as e:
         return jsonify({'success': False, 'message': str(e)})
-
-# ═════════════════════════════ OCR HELPERS ════════════════════════════════════
-
-def extract_transaction_details(file):
-    """Extract transaction details from uploaded image using OCR."""
-    try:
-        print("🔍 Starting OCR extraction...")
-        image = Image.open(file.stream)
-        print(f"📷 Image: {image.size}, mode: {image.mode}")
-        
-        # Grayscale + light contrast boost (don't over-threshold — it destroys ₹)
-        image = image.convert('L')
-        # Use a softer threshold (128 instead of 150) — high threshold destroys
-        # complex glyphs like ₹ which have thin strokes
-        image = image.point(lambda x: 0 if x < 128 else 255)
-        
-        # PSM 6 = assume uniform block of text (good for receipts)
-        custom_config = r'--oem 3 --psm 6'
-        text = pytesseract.image_to_string(image, config=custom_config)
-        print(f"📝 OCR text ({len(text)} chars): {repr(text[:300])}")
-        
-        if not text or len(text.strip()) < 5:
-            print("❌ OCR returned empty text")
-            return _empty_tx()
-        
-        return parse_transaction_text(text)
-    except Exception as e:
-        print(f"❌ OCR extraction failed: {e}")
-        import traceback
-        traceback.print_exc()
-        return _empty_tx()
-
-
-def parse_transaction_text(text: str) -> dict:
-    """Parse OCR text from a UPI/bank receipt.
-    Returns a dict with: name, amount, payment_type, payee_type, date, time
-    """
-    print(f"🔍 Parsing text: {repr(text[:120])}...")
-    
-    details = _empty_tx()
-    tl = text.lower()
-
-    # ── 1. Payment type ───────────────────────────────────────────────────────
-    if re.search(r'\b(credited|received\s+from|money\s+received)\b', tl):
-        details['payment_type'] = 'credit'
-        print("💰 Detected: CREDIT")
-    elif re.search(r'\b(debited|paid\s+to|payment\s+to|sent\s+to)\b', tl):
-        details['payment_type'] = 'debit'
-        print("💸 Detected: DEBIT")
-
-    # ── 2. Normalize rupee symbol BEFORE any amount extraction ───────────────
-    normalized = normalize_rupee(text)
-    print(f"🔧 Normalized: {repr(normalized[:120])}")
-
-    # ── 3. Date & time (unchanged — your existing logic works well) ──────────
-    date_time = re.search(r'(\d{1,2}:\d{2}\s*[APap][Mm])\s*on\s*(\d{1,2}\s+\w+\s+\d{4})', text)
-    if date_time:
-        try:
-            dt_str = f"{date_time.group(2).strip()} {date_time.group(1).strip()}"
-            dt_obj = datetime.strptime(dt_str, '%d %b %Y %I:%M %p')
-            details['date'] = dt_obj.strftime('%Y-%m-%d')
-            details['time'] = dt_obj.strftime('%H:%M')
-            print(f"📅 Date: {details['date']} {details['time']}")
-        except ValueError as e:
-            print(f"❌ Date parse error: {e}")
-
-    # ── 4. Amount (anchor-relative, skips "Debited from" duplicate) ──────────
-    details['amount'] = extract_amount(normalized)
-    print(f"� Amount: {details['amount']}")
-
-    # ── 5. Name (anchor-relative) ─────────────────────────────────────────────
-    details['name'] = extract_name(normalized, details['payment_type'])
-    print(f"👤 Name: {details['name']}")
-
-    # ── 6. Category (unchanged) ───────────────────────────────────────────────
-    categories = {
-        'Food':          ['restaurant', 'food', 'zomato', 'swiggy', 'cafe', 'hotel', 'dining'],
-        'Transport':     ['uber', 'ola', 'metro', 'bus', 'taxi', 'petrol', 'fuel', 'rapido'],
-        'Entertainment': ['movie', 'cinema', 'netflix', 'spotify', 'bookmyshow'],
-        'Utilities':     ['electricity', 'water', 'gas', 'internet', 'mobile', 'recharge', 'bill'],
-        'Shopping':      ['amazon', 'flipkart', 'mall', 'store', 'shop', 'myntra'],
-        'Government':    ['passport', 'seva', 'gov', 'government', 'tax', 'license'],
-    }
-    
-    for category, keywords in categories.items():
-        if any(k in tl for k in keywords):
-            details['payee_type'] = category
-            break
-
-    print(f"📋 Final: {details}")
-    return details
-
-
-def _empty_tx():
-    return {
-        'name': '', 'amount': '', 'payment_type': 'debit',
-        'payee_type': 'Other',
-        'date': datetime.now().strftime('%Y-%m-%d'),
-        'time': datetime.now().strftime('%H:%M'),
-    }
 
 # ═════════════════════════════ GROUP API ══════════════════════════════════════
 

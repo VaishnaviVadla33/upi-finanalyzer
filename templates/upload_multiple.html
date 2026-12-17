@@ -22,6 +22,7 @@
             </div>
         </div>
         
+        {% include '_ocr_method.html' %}
         <div class="upload-zone" id="uploadArea">
             <div class="upload-zone-inner">
                 <div style="width:64px;height:64px;background:rgba(99,102,241,.1);border-radius:var(--radius-xl);display:flex;align-items:center;justify-content:center;margin:0 auto 16px">
@@ -210,6 +211,7 @@
             try {
                 const formData = new FormData();
                 formData.append('file', file);
+                addOcrChoice(formData);
                 
                 const response = await fetch('/api/upload', { method: 'POST', body: formData });
                 const result = await response.json();
@@ -218,7 +220,7 @@
                     extractedTransactions.push(result.data);
                     log.innerHTML += `<div class="processing-log-item success">
                         <i class="fas fa-check-circle" style="color:var(--success)"></i>
-                        <span>Photo ${i + 1}: Extracted ₹${result.data.amount || '0'} - ${result.data.name || 'Unknown'}</span>
+                        <span>Photo ${i + 1}: Extracted ${result.data.amount ? '₹' + result.data.amount : 'amount not readable'} - ${result.data.name || 'Unknown'}${result.data.note ? ` (${result.data.note})` : ''}</span>
                     </div>`;
                 } else {
                     log.innerHTML += `<div class="processing-log-item error">
@@ -274,7 +276,7 @@
                         <option value="Transport" ${tx.payee_type === 'Transport' ? 'selected' : ''}>Transport</option>
                         <option value="Shopping" ${tx.payee_type === 'Shopping' ? 'selected' : ''}>Shopping</option>
                         <option value="Entertainment" ${tx.payee_type === 'Entertainment' ? 'selected' : ''}>Entertainment</option>
-                        <option value="Bills" ${tx.payee_type === 'Bills' ? 'selected' : ''}>Bills</option>
+                        <option value="Utilities" ${tx.payee_type === 'Utilities' ? 'selected' : ''}>Utilities</option>
                         <option value="Other" ${tx.payee_type === 'Other' ? 'selected' : ''}>Other</option>
                     </select>
                 </div>
@@ -303,6 +305,12 @@
             return;
         }
         
+        const incomplete = extractedTransactions.findIndex(tx => !(Number(tx.amount) > 0) || !tx.date || !tx.time);
+        if (incomplete !== -1) {
+            if (window.FinAnalyzer) window.FinAnalyzer.showNotification(`Row ${incomplete + 1} needs an amount, date and time`, 'error');
+            return;
+        }
+        
         const saveBtn = event.target;
         const originalText = saveBtn.innerHTML;
         saveBtn.disabled = true;
@@ -318,7 +326,7 @@
             const result = await response.json();
             
             if (result.success) {
-                if (window.FinAnalyzer) window.FinAnalyzer.showNotification(`${extractedTransactions.length} transactions saved!`, 'success');
+                if (window.FinAnalyzer) window.FinAnalyzer.showNotification(`${result.saved_count} transactions saved!`, 'success');
                 setTimeout(() => {
                     window.location.href = '/dashboard';
                 }, 1200);

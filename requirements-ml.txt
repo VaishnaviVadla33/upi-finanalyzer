@@ -1,0 +1,4 @@
+-r requirements.txt
+rapidocr-onnxruntime==1.4.4
+# Newer versions crash on Windows when pandas 2.0.3 is imported first
+onnxruntime==1.18.1

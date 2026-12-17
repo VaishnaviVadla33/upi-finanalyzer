@@ -367,6 +367,19 @@ finanalyzer/
 - `DELETE /api/user-settings/spending-alerts/<id>` - Delete alert
 - `PUT /api/user-settings/spending-alerts/<id>/toggle` - Toggle alert
 
+## Receipt Reading Methods
+
+| Method | How it works | Image leaves the server? |
+|---|---|---|
+| Automatic | Starts fast and moves to a stronger method only when a field is missing | Only to Gemini, and only if you tick the box |
+| Fast | Tesseract plus layout rules | No |
+| Neural network | RapidOCR (`pip install -r requirements-ml.txt`) | No |
+| Double check | Runs both and leaves a field blank if they disagree | No |
+| Cloud AI | Google Gemini (set `GEMINI_API_KEY`, optional `GEMINI_MODEL`) | Yes, only if you tick the box |
+
+Google's terms say not to submit personal information with an unpaid Gemini key. Use a key with billing
+enabled for real receipts. To test safely, create a made-up one: `python tests/make_sample_receipt.py`.
+
 ## OCR Processing Details
 
 ### Supported UPI Apps

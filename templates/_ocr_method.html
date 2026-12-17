@@ -1,0 +1,44 @@
+{# Lets people choose how a receipt is read. Sending it to Google always needs a tick. #}
+<div style="margin:0 var(--space-6) var(--space-4)">
+    <label class="form-label" for="ocrMethod">Reading method</label>
+    <select id="ocrMethod" class="form-input">
+        {% for key, label in ocr_methods.items() %}<option value="{{ key }}">{{ label }}</option>{% endfor %}
+    </select>
+    <p id="ocrMethodHelp" style="margin-top:6px;font-size:var(--fs-sm);color:var(--text-muted)"></p>
+    <label id="cloudConsent" style="display:none;margin-top:8px;gap:8px;align-items:flex-start;font-size:var(--fs-sm);color:var(--text-primary);cursor:pointer">
+        <input type="checkbox" id="allowCloud" style="margin-top:3px;flex-shrink:0">
+        <span>Allow sending this screenshot to Google Gemini. It can include names, phone numbers and account details.</span>
+    </label>
+</div>
+<script>
+    const ocrHelp = {
+        auto: 'Starts fast and uses a stronger method only when something is missing.',
+        layout: 'About 2 seconds. Best for clear PhonePe screenshots.',
+        neural: 'About 5 seconds. Better with blurry images. May join words in names.',
+        both: 'Up to 8 seconds. Leaves a field blank if the two methods disagree.',
+        gemini: 'Best chance with new layouts. The image leaves this computer.',
+    };
+    const cloudAvailable = {{ cloud_available|tojson }};
+
+    function updateOcrChoice() {
+        const method = document.getElementById('ocrMethod').value;
+        document.getElementById('ocrMethodHelp').textContent = ocrHelp[method] || '';
+        const canUseCloud = cloudAvailable && ['auto', 'gemini'].includes(method);
+        document.getElementById('cloudConsent').style.display = canUseCloud ? 'flex' : 'none';
+    }
+
+    function addOcrChoice(formData) {
+        formData.append('method', document.getElementById('ocrMethod').value);
+        formData.append('allow_cloud', document.getElementById('allowCloud').checked);
+    }
+
+    // Remember the method on this device, but never the permission to send images
+    (() => {
+        const select = document.getElementById('ocrMethod');
+        const saved = localStorage.getItem('ocrMethod');
+        if ([...select.options].some(option => option.value === saved)) select.value = saved;
+        select.addEventListener('change', () => { localStorage.setItem('ocrMethod', select.value); updateOcrChoice(); });
+        document.getElementById('allowCloud').checked = false;
+        updateOcrChoice();
+    })();
+</script>
