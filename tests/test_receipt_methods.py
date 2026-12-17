@@ -27,7 +27,7 @@ BOXES = [  # text, left, right, top
 
 def details(**changes):
     return dict({"name": "Asha Stores", "amount": "2596", "payment_type": "debit",
-                 "payee_type": "Other", "date": "2024-08-11", "time": "19:37"}, **changes)
+                 "payee_type": "Other", "date": "2024-08-11", "time": "19:37", "utr": "123456789012"}, **changes)
 
 
 class NeuralParserTests(unittest.TestCase):
@@ -117,7 +117,7 @@ class AutomaticTests(unittest.TestCase):
 @patch.dict("os.environ", {"GEMINI_API_KEY": "secret-key"})
 class GeminiTests(unittest.TestCase):
     ANSWER = {"name": "Asha Stores", "amount": "₹2,596", "payment_type": "debit",
-              "date": "2024-08-11", "time": "19:37"}
+              "date": "2024-08-11", "time": "19:37", "utr": "123456789012"}
 
     def ask(self, answer=None, status=200, body=None, allow_cloud=True):
         response = requests.Response()
@@ -136,8 +136,8 @@ class GeminiTests(unittest.TestCase):
         self.assertIn("Tick the box", result["note"])
 
     def test_impossible_values_are_left_blank(self):
-        result = self.ask(dict(self.ANSWER, amount="-5", date="2024-13-45"))
-        self.assertEqual((result["amount"], result["date"], result["time"]), ("", "", ""))
+        result = self.ask(dict(self.ANSWER, amount="-5", date="2024-13-45", utr="T123"))
+        self.assertEqual((result["amount"], result["date"], result["time"], result["utr"]), ("", "", "", ""))
 
     def test_null_values_are_left_blank(self):
         result = self.ask(dict.fromkeys(self.ANSWER))

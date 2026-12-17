@@ -144,6 +144,8 @@ input:not([type=checkbox], [type=radio], [type=file]), select, textarea { width:
 .password button { position: absolute; right: .15rem; top: .13rem; }
 .message { padding: .65rem .9rem; border-left: 5px solid var(--in); background: var(--paper-shade); }
 .message.bad { border-color: var(--bad-text); color: var(--bad-text); }
+.message .row { margin-top: .6rem; }
+.field .check { margin-top: .2rem; }
 
 /* ── The passbook itself ────────────────────────────────────────────────── */
 .passbook { padding: 0; }
@@ -250,6 +252,8 @@ dialog::backdrop { background: rgb(13 19 48 / .6); }
 .subtabs button[aria-selected=true] { background: var(--ink); color: var(--paper); }
 .people li { display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; padding: .75rem 0; border-bottom: 1px solid var(--rule); }
 .people li > div { flex: 1 1 12rem; min-width: 0; overflow-wrap: anywhere; }
+#ruleList li { flex-wrap: nowrap; }
+#ruleList li > div { flex-basis: 5rem; }
 .people select { width: auto; min-height: 2.25rem; }
 
 /* ── Public pages ───────────────────────────────────────────────────────── */

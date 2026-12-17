@@ -29,6 +29,11 @@
             </form>
         </section>
 
+        <section class="sheet" id="categories">
+            <h2>Remembered categories</h2><p class="soft">New payments to these names start with the category you chose. To add one, change a category while adding a receipt or editing an entry.</p>
+            <ul class="people" id="ruleList"></ul>
+        </section>
+
         <section class="sheet">
             <h2>Your details</h2><br>
             <form class="form" id="nameForm">
@@ -59,7 +64,7 @@
     </section>
 
     <section class="sheet">
-        <h2>Your data</h2><p class="soft">Download a copy for a spreadsheet, or delete every entry, goal and limit. Your account and groups stay.</p><br>
+        <h2>Your data</h2><p class="soft">Download a copy for a spreadsheet, or delete every entry, goal, limit and remembered category. Your account and groups stay.</p><br>
         <div class="row"><button class="btn" type="button" id="download">{{ ui.icon('download') }} Download all entries</button>
             <button class="btn danger" type="button" id="deleteAll">{{ ui.icon('bin') }} Delete all entries</button></div>
     </section>
@@ -77,10 +82,23 @@ async function loadSettings() {
     const goal = result.settings.savings_goal || {}, limits = result.settings.spending_alerts || [];
     byId('target').value = goal.monthly_target || '';
     byId('goalOn').checked = goal.monthly_target ? Boolean(goal.enabled) : true;
+    drawRules(result.settings.category_rules || []);
     fill('limitList', limits.map(a => html`<li><div><b>${a.name}</b><br><span class="soft">${money(a.limit)} ${PERIODS[a.type] || ''}, ${!a.category || a.category === 'all' ? 'all spending' : categoryLabel(a.category).toLowerCase()}</span></div>
         <label class="check"><input type="checkbox" data-toggle="${a.id}" ${a.enabled === false ? '' : new Markup('checked')}><span>On</span></label>
         <button class="icon-btn" type="button" data-remove="${a.id}" aria-label="Remove ${a.name}">${icon('bin')}</button></li>`));
 }
+
+function drawRules(rules) {
+    fill('ruleList', rules.length ? [...rules].sort((a, b) => a.name.localeCompare(b.name)).map(r => html`<li><div><b>${r.name}</b></div>
+        <select data-rule="${r.name}" aria-label="Category for ${r.name}">${categoryOptions(r.category)}</select>
+        <button class="icon-btn" type="button" data-forget="${r.name}" aria-label="Forget ${r.name}">${icon('bin')}</button></li>`)
+        : html`<li class="soft">Nothing remembered yet.</li>`);
+}
+byId('ruleList').onchange = event => send(event.target, '/api/category-rules', 'PUT', { name: event.target.dataset.rule, category: event.target.value });
+byId('ruleList').onclick = async event => {
+    const button = event.target.closest('[data-forget]');
+    if (button && (await send(button, '/api/category-rules', 'PUT', { name: button.dataset.forget, category: null })).success) button.closest('li').remove();
+};
 
 byId('goalForm').onsubmit = event => {
     event.preventDefault();
@@ -122,7 +140,7 @@ byId('download').onclick = async () => {
     downloadEntries(`passbook-${isoDay(new Date())}.csv`, result.transactions);
 };
 byId('deleteAll').onclick = () => {
-    const dialog = openDialog('Delete all entries?', html`<form class="form"><p>Every entry, your goal and your limits will be deleted. This cannot be undone, so download a copy first if you might need it.</p>
+    const dialog = openDialog('Delete all entries?', html`<form class="form"><p>Every entry, your goal, limits and remembered categories will be deleted. This cannot be undone, so download a copy first if you might need it.</p>
         <div class="field"><label for="confirmDelete">Type DELETE to confirm</label><input id="confirmDelete" autocomplete="off" required pattern="DELETE"></div>
         <div class="dialog-foot"><button class="btn" type="button" data-close>Cancel</button><button class="btn danger">Delete everything</button></div></form>`);
     dialog.querySelector('form').onsubmit = async event => {

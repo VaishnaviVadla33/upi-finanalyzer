@@ -50,6 +50,7 @@ def parse_boxes(boxes):
     elif any(label in squashed for label in ("paidto", "debitedfrom", "sentto")):
         details["payment_type"] = "debit"
 
+    details["utr"] = common.find_utr(text)
     when = common.parse_datetime(text)
     if when:
         details["date"], details["time"] = when.strftime("%Y-%m-%d"), when.strftime("%H:%M")

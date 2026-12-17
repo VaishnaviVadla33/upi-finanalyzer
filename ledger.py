@@ -30,6 +30,7 @@ def clean_transaction(doc_id, data, payment_type):
         "payee_type": "Utilities" if category == "Bills" else category,  # the old bulk page used "Bills"
         "date": when.strftime("%Y-%m-%d") if when else "",
         "time": data.get("time") or (when.strftime("%H:%M") if when else ""),
+        "utr": data.get("utr") or "",
     }
 
 

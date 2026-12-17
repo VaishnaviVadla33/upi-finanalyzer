@@ -38,7 +38,7 @@ def is_complete(details):
 def combine(layout, neural):
     """Keep what both methods agree on, and leave a field blank when they disagree."""
     result = {field: neural[field] or layout[field] for field in neural}
-    for field in ("amount", "payment_type"):
+    for field in ("amount", "payment_type", "utr"):
         if layout[field] and neural[field] and layout[field] != neural[field]:
             result[field] = ""
     if layout["date"] and neural["date"] and (layout["date"], layout["time"]) != (neural["date"], neural["time"]):

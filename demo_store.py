@@ -171,6 +171,8 @@ def build_demo(now=None):
 
     store.collection("users").document(DEMO_EMAIL).set({"name": DEMO_NAME, "email": DEMO_EMAIL})
     store.collection("user_settings").document(DEMO_EMAIL).set({
+        "category_rules": [{"key": "kiranmedicals", "name": "Kiran Medicals", "category": "Other"},
+                           {"key": "chaicorner", "name": "Chai Corner", "category": "Food"}],
         "savings_goal": {"monthly_target": 6000, "enabled": True},
         "spending_alerts": [
             {"id": "demo-food", "name": "Food budget", "type": "monthly", "limit": 2500.0,

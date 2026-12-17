@@ -9,7 +9,7 @@
 
 <div class="stack">
     <form class="sheet form-grid" id="filters" aria-label="Filter entries">
-        <div class="field"><label for="search">Name</label><input id="search" name="search" type="search" placeholder="Shop or person"></div>
+        <div class="field"><label for="search">Name or UTR</label><input id="search" name="search" type="search" placeholder="Shop or person"></div>
         <div class="field"><label for="kind">Money in or out</label><select id="kind" name="kind"><option value="">Both</option><option value="debit">Money out</option><option value="credit">Money in</option></select></div>
         <div class="field"><label for="category">Category</label><select id="category" name="category"><option value="">All categories</option></select></div>
         <div class="field"><label for="from">From</label><input id="from" name="from" type="date"></div>
@@ -34,7 +34,7 @@ fill('category', html`<option value="">All categories</option>${categoryOptions(
 function apply() {
     const f = Object.fromEntries(new FormData(filters));
     const search = f.search.trim().toLowerCase();
-    shown = entries.filter(t => t.name.toLowerCase().includes(search) && (!f.kind || t.payment_type === f.kind)
+    shown = entries.filter(t => (t.name.toLowerCase().includes(search) || t.utr.includes(search)) && (!f.kind || t.payment_type === f.kind)
         && (!f.category || t.payee_type === f.category) && (!f.from || t.date >= f.from) && (!f.to || t.date <= f.to));
     const filtered = shown.length !== entries.length;
     byId('clearFilters').hidden = !filtered;
@@ -63,11 +63,26 @@ function edit(t) {
         <div class="field"><label for="eType">Money in or out</label><select id="eType" name="payment_type">${option('debit', 'Money out (paid)', t.payment_type)}${option('credit', 'Money in (received)', t.payment_type)}</select></div>
         <div class="field"><label for="eCategory">Category</label><select id="eCategory" name="payee_type">${categoryOptions(t.payee_type)}</select></div>
         <div class="field"><label for="eDate">Date</label><input id="eDate" name="date" type="date" required value="${t.date}"></div>
-        <div class="field"><label for="eTime">Time</label><input id="eTime" name="time" type="time" required value="${t.time}"></div></div>
+        <div class="field"><label for="eTime">Time</label><input id="eTime" name="time" type="time" required value="${t.time}"></div>
+        <div class="field"><label for="eUtr">UTR number (optional)</label><input id="eUtr" name="utr" inputmode="numeric" maxlength="16" value="${t.utr}"></div></div>
+        <label class="check" id="eRemember" hidden><input type="checkbox" name="remember" checked><span></span></label>
+        <label class="check" id="eOlder" hidden><input type="checkbox" name="update_older"><span></span></label>
         <div class="dialog-foot"><button class="btn" type="button" data-close>Cancel</button><button class="btn main">Save changes</button></div></form>`);
-    dialog.querySelector('form').onsubmit = async event => {
+    const form = dialog.querySelector('form');
+    const different = () => entries.filter(e => e.id !== t.id && payeeKey(e.name) === payeeKey(form.elements.name.value) && e.payee_type !== form.payee_type.value).length;
+    form.oninput = () => {
+        const count = different(), label = categoryLabel(form.payee_type.value);
+        byId('eRemember').hidden = form.payee_type.value === t.payee_type;
+        byId('eRemember').lastElementChild.textContent = `Use ${label} for later payments to ${form.elements.name.value}`;
+        byId('eOlder').hidden = !count;
+        byId('eOlder').lastElementChild.textContent = `Also change ${plural(count, 'other payment')} with this name to ${label}`;
+    };
+    form.oninput();
+    form.onsubmit = async event => {
         event.preventDefault();
-        const result = await send(event.submitter, `/api/transaction/${encodeURIComponent(t.id)}`, 'PUT', Object.fromEntries(new FormData(event.target)));
+        const body = Object.fromEntries(new FormData(form));
+        for (const [name, id] of [['remember', 'eRemember'], ['update_older', 'eOlder']]) body[name] = name in body && !byId(id).hidden;
+        const result = await send(event.submitter, `/api/transaction/${encodeURIComponent(t.id)}`, 'PUT', body);
         if (result.success) { dialog.close(); load(); }
     };
 }

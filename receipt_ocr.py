@@ -46,7 +46,7 @@ class Line:
 def empty_transaction():
     return {
         "name": "", "amount": "", "payment_type": "", "payee_type": "Other",
-        "date": "", "time": "",
+        "date": "", "time": "", "utr": "",
     }
 
 
@@ -74,6 +74,7 @@ def read_receipt(image):
         details["date"], details["time"] = when.strftime("%Y-%m-%d"), when.strftime("%H:%M")
 
     details["payee_type"] = categorise(f"{details['name']} {payee_line.text if payee_line else ''}")
+    details["utr"] = find_utr(text)
     return details
 
 
@@ -317,6 +318,15 @@ def parse_datetime(text):
         return datetime.strptime(f"{day} {month} {year} {hour}:{minute} {half}m", "%d %b %Y %I:%M %p")
     except ValueError:
         return None
+
+
+# The 12-digit bank reference: "UTR: 1234..." in PhonePe, "UPI transaction ID" in Google Pay, "UPI Ref No" in Paytm
+_UTR = re.compile(r"(?:\bUTR|\bUPI\s*(?:transaction|txn|ref(?:erence)?))[^\d\n]{0,12}\n?[^\d\n]{0,5}((?:\d ?){11}\d)(?!\d)", re.I)
+
+
+def find_utr(text):
+    match = _UTR.search(text)
+    return match.group(1).replace(" ", "") if match else ""
 
 
 def categorise(text):

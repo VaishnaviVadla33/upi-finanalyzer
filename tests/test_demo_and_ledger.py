@@ -80,6 +80,13 @@ class DemoTests(unittest.TestCase):
             self.assertTrue(getattr(self.client, method)(url, json=body).get_json()["success"], url)
         self.real.collection.assert_not_called()
 
+    def test_every_page_opens(self):
+        for url in ("/dashboard", "/upload", "/history", "/analytics", "/group", "/settings"):
+            self.assertEqual(self.client.get(url).status_code, 200, url)
+        self.client.get("/logout")
+        for url in ("/", "/auth", "/reset-password"):
+            self.assertEqual(self.client.get(url).status_code, 200, url)
+
     def test_bad_entries_are_refused(self):
         good = {"name": "A", "amount": "5", "payment_type": "debit", "date": "2026-01-02", "time": "10:00"}
         bad = [{"amount": "nan"}, {"amount": -5}, {"amount": ""}, {"date": ""}, {"time": ""}, {"payment_type": "x"}]

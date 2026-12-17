@@ -59,8 +59,11 @@ const methodHelp = {
     both: 'Up to 8 seconds. Leaves a field blank if the two methods disagree.',
     gemini: 'Best chance with new layouts. The image leaves this computer.',
 };
-const FIELDS = ['payment_type', 'name', 'amount', 'date', 'time', 'payee_type'];
-let receipts = [];  // {id, file, url, state: waiting | reading | ready, data, message}
+const REASONS = { rule: 'You asked to remember this.', history: 'Same as your earlier payments to this name.' };
+const FIELDS = ['payment_type', 'name', 'amount', 'date', 'time', 'payee_type', 'utr'];
+// {id, file, url, state: waiting | reading | ready, data, message,
+//  suggested, reason, chose, remember: category hints;  duplicate, allowed: repeated payments}
+let receipts = [];
 let nextId = 1, reading = false;
 
 // ── Reading method ──
@@ -100,9 +103,9 @@ function addReceipt(receipt) {
 async function readNext() {
     if (reading) return;
     const receipt = receipts.find(r => r.state === 'waiting');
-    if (!receipt) return;
+    if (!receipt) return checkEntries();
     reading = true;
-    receipt.state = 'reading';
+    Object.assign(receipt, { state: 'reading', chose: false, duplicate: null, allowed: false });
     draw(receipt);
     const form = new FormData();
     form.append('file', receipt.file);
@@ -117,9 +120,41 @@ async function readNext() {
     } else {
         receipt.message = result.message || 'Could not read this one. Please type the details in.';
     }
+    receipt.suggested = receipt.data.payee_type;
     draw(receipt);
     reading = false;
     readNext();
+}
+
+// ── Categories that remember, and repeated payments ──
+// One request covers the whole list, so the server looks through the passbook only once
+async function checkEntries() {
+    const list = receipts.filter(r => r.state === 'ready' && r.data.name);
+    if (!list.length) return;
+    const result = await api('/api/check-entries', 'POST', { transactions: list.map(r => r.data) });
+    if (!result.success) return;  // saving checks again, so nothing is missed
+    list.forEach((receipt, i) => {
+        const { category, reason, duplicate } = result.results[i];
+        receipt.reason = reason;
+        if (category) receipt.suggested = category;
+        if (category && !receipt.chose) receipt.data.payee_type = category;
+        receipt.duplicate = duplicate;
+        drawHints(receipt);
+    });
+}
+// Updates only the hints, so a box being typed in keeps its place
+function drawHints(receipt) {
+    const holder = holderFor(receipt);
+    if (receipt.state !== 'ready' || !holder) return;
+    const { data, duplicate: d } = receipt, select = holder.querySelector('[name=payee_type]');
+    select.value = data.payee_type || 'Other';
+    const changed = receipt.chose && select.value !== receipt.suggested && data.name;
+    fill(holder.querySelector('[data-why]'), changed ? html`<label class="check small"><input type="checkbox" data-remember ${receipt.remember ? new Markup('checked') : ''}><span>Remember this for ${data.name}</span></label>`
+        : select.value !== receipt.suggested ? '' : html`<small>${REASONS[receipt.reason]}</small>`);
+    fill(holder.querySelector('[data-duplicate]'), !d ? '' : receipt.allowed ? html`<p class="message">This will be added as a separate payment.</p>`
+        : html`<div class="message bad"><b>${d.certainty === 'same' ? 'You already added this payment.' : 'Is this the same payment?'}</b>
+            <p>${d.in_list ? 'Higher up in this list' : 'In your passbook'}: ${d.name}, ${money(d.amount)} on ${dayName(d.date)}, ${clock(d.time)}.</p>
+            <div class="row"><button class="btn small" type="button" data-remove>Leave it out</button><button class="btn small" type="button" data-allow>Add it anyway</button></div></div>`);
 }
 
 // ── Checking ──
@@ -135,6 +170,7 @@ function draw(receipt, holder = holderFor(receipt)) {
     fill(holder, html`${receipt.file ? html`<button class="shot" type="button" data-zoom aria-label="See the screenshot larger"><img src="${receipt.url}" alt="Screenshot of the receipt"></button>` : ''}
         ${!ready ? html`<div class="form" style="align-content:center"><p>${receipt.state === 'reading' ? 'Reading this receipt…' : 'Waiting for its turn'}</p>${receipt.state === 'reading' ? html`<div class="reading"></div>` : ''}</div>`
         : html`<div class="form">
+            <div data-duplicate></div>
             ${receipt.message ? html`<p class="message bad">${receipt.message}</p>` : ''}
             <div class="form-grid">
                 <div class="field"><label for="${id('payment_type')}">Money in or out</label><select id="${id('payment_type')}" name="payment_type" ${bad('payment_type')}>
@@ -143,9 +179,11 @@ function draw(receipt, holder = holderFor(receipt)) {
                 <div class="field"><label for="${id('name')}">Name</label><input id="${id('name')}" name="name" maxlength="120" value="${t.name}" ${bad('name')}></div>
                 <div class="field"><label for="${id('date')}">Date</label><input id="${id('date')}" name="date" type="date" value="${t.date}" ${bad('date')}></div>
                 <div class="field"><label for="${id('time')}">Time</label><input id="${id('time')}" name="time" type="time" value="${t.time}" ${bad('time')}></div>
-                <div class="field"><label for="${id('payee_type')}">Category</label><select id="${id('payee_type')}" name="payee_type">${categoryOptions(t.payee_type || 'Other')}</select></div>
+                <div class="field"><label for="${id('payee_type')}">Category</label><select id="${id('payee_type')}" name="payee_type">${categoryOptions(t.payee_type || 'Other')}</select><div data-why></div></div>
+                <div class="field"><label for="${id('utr')}">UTR number (optional)</label><input id="${id('utr')}" name="utr" inputmode="numeric" maxlength="16" value="${t.utr || ''}"><small>12 digits on the receipt. It stops the same payment being added twice.</small></div>
             </div>
             <div class="row">${receipt.file ? html`<button class="btn small" type="button" data-again>Read again</button>` : ''}<button class="btn small" type="button" data-remove>Remove</button></div></div>`}`);
+    drawHints(receipt);
 }
 function updateStatus() {
     const waiting = receipts.filter(r => r.state !== 'ready').length;
@@ -156,15 +194,21 @@ function updateStatus() {
 
 byId('receipts').addEventListener('input', event => {
     const receipt = receipts.find(r => r.id == event.target.closest('[data-receipt]').dataset.receipt);
+    if (event.target.matches('[data-remember]')) { receipt.remember = event.target.checked; return; }
     receipt.data[event.target.name] = event.target.value;
     event.target.toggleAttribute('aria-invalid', false);
+    if (event.target.name === 'payee_type') Object.assign(receipt, { chose: true, remember: true });
+    else Object.assign(receipt, { duplicate: null, allowed: false });  // changed, so it is checked again on saving
+    drawHints(receipt);
 });
+byId('receipts').addEventListener('change', event => { if (event.target.name === 'name') checkEntries(); });
 byId('receipts').addEventListener('click', event => {
     const holder = event.target.closest('[data-receipt]');
     const receipt = receipts.find(r => r.id == holder?.dataset.receipt);
     if (!receipt) return;
     if (event.target.closest('[data-zoom]')) openDialog('Receipt', html`<img src="${receipt.url}" alt="Screenshot of the receipt">`);
     if (event.target.closest('[data-again]')) { receipt.state = 'waiting'; draw(receipt); readNext(); }
+    if (event.target.closest('[data-allow]')) { receipt.allowed = true; drawHints(receipt); }
     if (event.target.closest('[data-remove]')) removeReceipt(receipt, holder);
 });
 function removeReceipt(receipt, holder) {
@@ -196,7 +240,12 @@ byId('save').onclick = async event => {
         return toast('Fill in the highlighted boxes first.', true);
     }
     const entries = receipts.map(r => Object.fromEntries(FIELDS.map(name => [name, r.data[name] || (name === 'payee_type' ? 'Other' : '')])));
-    const result = await send(event.target, '/api/save-transactions-bulk', 'POST', { transactions: entries });
+    const result = await send(event.target, '/api/save-transactions-bulk', 'POST', { transactions: entries.map((entry, i) => ({
+        ...entry, allow_duplicate: Boolean(receipts[i].allowed),
+        remember: Boolean(receipts[i].chose && receipts[i].remember && entry.payee_type !== receipts[i].suggested),
+    })) });
+    (result.duplicates || []).forEach(d => { receipts[d.index].duplicate = d; drawHints(receipts[d.index]); });
+    if (result.duplicates) holderFor(receipts[result.duplicates[0].index]).scrollIntoView({ block: 'center' });
     if (!result.success) return;
     clearAll();
     byId('printed').hidden = false;
@@ -210,7 +259,7 @@ byId('choose').onclick = () => byId('files').click();
 byId('files').onchange = event => { addFiles(event.target.files); event.target.value = ''; };
 byId('typeIn').onclick = () => {
     if (receipts.length >= 10) return toast('Save these 10 first, then add more.', true);
-    addReceipt({ state: 'ready', data: blankEntry() });
+    addReceipt({ state: 'ready', data: blankEntry(), suggested: 'Other' });
     byId('receipts').lastElementChild.querySelector('[name=amount]').focus();
 };
 if (byId('sample')) byId('sample').onclick = async () => {

@@ -30,6 +30,8 @@ const clock = time => {
 const isoDay = date => [date.getFullYear(), date.getMonth() + 1, date.getDate()].map(n => String(n).padStart(2, '0')).join('-');
 const plural = (count, word, many = `${word}s`) => `${count.toLocaleString('en-IN')} ${count === 1 ? word : many}`;
 const categoryLabel = name => ({ Food: 'Food and groceries', Utilities: 'Bills and recharges' }[name] || name);
+// The same rule as payee_key in payees.py
+const payeeKey = name => name.toLowerCase().replace(/[\p{Z}\p{P}\p{S}\p{C}]/gu, '');
 const isOut = entry => entry.payment_type === 'debit';
 const sum = (rows, pick = row => row.amount) => rows.reduce((total, row) => total + pick(row), 0);
 const option = (value, label, selected) => html`<option value="${value}" ${value === selected ? new Markup('selected') : ''}>${label}</option>`;

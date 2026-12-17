@@ -34,6 +34,7 @@ os.environ['GRPC_TRACE']     = ''
 import demo_store
 import gemini_ocr
 import ledger
+import payees
 from receipt_methods import available_methods, extract_transaction_details
 
 app = Flask(__name__, template_folder='templates', static_folder='static')
@@ -827,7 +828,7 @@ def parse_entry(data):
     kind, category = data.get('payment_type'), data.get('payee_type')
     if kind not in ('credit', 'debit'):
         raise ValueError('Choose money in or money out.')
-    return {
+    entry = {
         'name'        : str(data.get('name') or '').strip()[:120] or 'Unknown',
         'amount'      : amount,
         'payment_type': kind,
@@ -835,6 +836,9 @@ def parse_entry(data):
         'date'        : when.replace(tzinfo=ledger.IST),
         'time'        : when.strftime('%H:%M'),
     }
+    if 'utr' in data:  # an edit that does not mention it must not erase it
+        entry['utr'] = payees.clean_utr(data['utr'])
+    return entry
 
 
 def collection_for(payment_type):
@@ -844,8 +848,22 @@ def collection_for(payment_type):
 @app.route('/api/save-transactions-bulk', methods=['POST'])
 @login_required
 def save_transactions_bulk():
-    """Save one or more entries. Nothing is saved if any of them has a problem."""
-    rows = (request.get_json(silent=True) or {}).get('transactions') or []
+    return save_entries((request.get_json(silent=True) or {}).get('transactions') or [])
+
+
+@app.route('/api/save-transaction', methods=['POST'])
+@login_required
+def save_transaction():
+    return save_entries([request.get_json(silent=True) or {}])
+
+
+def save_entries(rows):
+    """
+    Save one or more entries. Nothing is saved if any of them has a problem.
+
+    An entry that looks already added is refused unless it has "allow_duplicate".
+    "remember" keeps its category for later payments to the same name.
+    """
     if not 0 < len(rows) <= 50:
         return jsonify({'success': False, 'message': 'Add between 1 and 50 entries at a time.'})
     if not db:
@@ -856,36 +874,103 @@ def save_transactions_bulk():
             entries.append(parse_entry(row))
         except ValueError as e:
             return jsonify({'success': False, 'message': f'Entry {number}: {e}' if len(rows) > 1 else str(e)})
-    saved = 0
+
+    email, saved = session['user_email'], 0
     try:
+        found = find_duplicates([as_shown(entry) for entry in entries], load_transactions(email))
+        duplicates = [dict(match, index=i) for i, match in enumerate(found) if match and not rows[i].get('allow_duplicate')]
+        if duplicates:
+            message = ('This payment looks' if len(duplicates) == 1 else f'{len(duplicates)} payments look') + ' already added. Nothing is saved yet.'
+            return jsonify({'success': False, 'message': message, 'duplicates': duplicates})
+
         for entry in entries:
             collection_for(entry['payment_type']).add(
-                dict(entry, submitted_by=session['user_email'], created_at=datetime.now(ledger.IST)))
+                dict(entry, submitted_by=email, created_at=datetime.now(ledger.IST)))
             saved += 1
     except Exception as e:
         print(f"Saving entries failed: {type(e).__name__}")
-        return jsonify({'success': False, 'saved_count': saved,
-                        'message': f'Only {saved} of {len(entries)} were saved. Please try the rest again.'})
-    return jsonify({'success': True, 'saved_count': saved,
-                    'message': f"{saved} {'entry' if saved == 1 else 'entries'} saved."})
+        message = f'Only {saved} of {len(entries)} were saved. Please try the rest again.' if saved else 'Could not save. Please try again.'
+        return jsonify({'success': False, 'saved_count': saved, 'message': message})
+
+    message = f"{saved} {'entry' if saved == 1 else 'entries'} saved."
+    remembered = {entry['name']: entry['payee_type'] for row, entry in zip(rows, entries) if row.get('remember')}
+    if remembered and not remember_categories(email, remembered):
+        message += ' The category could not be remembered.'
+    return jsonify({'success': True, 'saved_count': saved, 'message': message})
 
 
-@app.route('/api/save-transaction', methods=['POST'])
+def as_shown(entry):
+    return ledger.clean_transaction(None, entry, entry['payment_type'])
+
+
+def find_duplicates(entries, saved):
+    """For each entry (None when incomplete) return the payment it repeats, saved earlier or higher in this list."""
+    result = []
+    for i, entry in enumerate(entries):
+        match = entry and payees.find_duplicate(entry, saved + [e for e in entries[:i] if e])
+        if match:
+            certainty, other = match
+            result.append({'certainty': certainty, 'in_list': other['id'] is None,
+                           **{key: other[key] for key in ('name', 'amount', 'date', 'time')}})
+        else:
+            result.append(None)
+    return result
+
+
+@app.route('/api/check-entries', methods=['POST'])
 @login_required
-def save_transaction():
-    if not db:
-        return jsonify({'success': False, 'message': 'Database not available.'})
+def check_entries():
+    """Before saving, suggest categories and point out payments that look already added."""
+    rows = (request.get_json(silent=True) or {}).get('transactions') or []
+    if not db or not 0 < len(rows) <= 50:
+        return jsonify({'success': False, 'message': 'Nothing to check.'})
+    entries = []
+    for row in rows:
+        try:
+            entries.append(as_shown(parse_entry(row)))
+        except ValueError:
+            entries.append(None)  # still being filled in
     try:
-        entry = parse_entry(request.get_json(silent=True) or {})
-    except ValueError as e:
-        return jsonify({'success': False, 'message': str(e)})
-    try:
-        collection_for(entry['payment_type']).add(
-            dict(entry, submitted_by=session['user_email'], created_at=datetime.now(ledger.IST)))
+        saved, rules = load_transactions(session['user_email']), category_rules(session['user_email'])
     except Exception as e:
-        print(f"Saving an entry failed: {type(e).__name__}")
-        return jsonify({'success': False, 'message': 'Could not save. Please try again.'})
-    return jsonify({'success': True, 'message': 'Entry saved.'})
+        print(f"Checking entries failed: {type(e).__name__}")
+        return jsonify({'success': False, 'message': 'Could not check these entries.'})
+    results = []
+    for row, duplicate in zip(rows, find_duplicates(entries, saved)):
+        category, reason = payees.suggest_category(str(row.get('name') or ''), rules, saved)
+        results.append({'category': category, 'reason': reason, 'duplicate': duplicate})
+    return jsonify({'success': True, 'results': results})
+
+
+def category_rules(email):
+    doc = user_settings_collection.document(email).get()
+    return (doc.to_dict().get('category_rules') or []) if doc.exists else []
+
+
+def remember_categories(email, choices):
+    """choices: {name: category}, or None as the category to forget it. Returns whether it worked."""
+    try:
+        rules = category_rules(email)
+        for name, category in choices.items():
+            rules = payees.set_rule(rules, name, category)
+        user_settings_collection.document(email).set({'category_rules': rules}, merge=True)
+        return True
+    except Exception as e:
+        print(f"Remembering a category failed: {type(e).__name__}")
+        return False
+
+
+@app.route('/api/category-rules', methods=['PUT'])
+@login_required
+def change_category_rule():
+    """Set the category remembered for a name, or forget it when no category is given."""
+    data = request.get_json(silent=True) or {}
+    name, category = str(data.get('name') or '').strip()[:120], data.get('category')
+    if not payees.payee_key(name) or category not in (None, *ledger.CATEGORIES):
+        return jsonify({'success': False, 'message': 'Choose a name and a category.'})
+    if not db or not remember_categories(session['user_email'], {name: category}):
+        return jsonify({'success': False, 'message': 'Could not change that. Please try again.'})
+    return jsonify({'success': True, 'message': 'Category remembered.' if category else 'Forgotten. Saved entries stay as they are.'})
 
 
 def load_transactions(email):
@@ -1010,19 +1095,38 @@ def manage_transaction(transaction_id):
             reference.delete()
             return jsonify({'success': True, 'message': 'Entry deleted.'})
 
-        entry = parse_entry(request.get_json(silent=True) or {})
+        data = request.get_json(silent=True) or {}
+        entry = parse_entry(data)
         if entry['payment_type'] == kind:
             reference.update(entry)
         else:
             # Money in and money out are separate collections, so the entry has to move
             collection_for(entry['payment_type']).add({**doc.to_dict(), **entry})
             reference.delete()
-        return jsonify({'success': True, 'message': 'Entry updated.'})
+        message = 'Entry updated.'
+        if data.get('update_older'):
+            changed = update_older_categories(session['user_email'], entry['name'], entry['payee_type'])
+            message = f"Entry updated, and {changed} other{'' if changed == 1 else 's'} with the same name."
+        if data.get('remember') and not remember_categories(session['user_email'], {entry['name']: entry['payee_type']}):
+            message += ' The category could not be remembered.'
+        return jsonify({'success': True, 'message': message})
     except ValueError as e:
         return jsonify({'success': False, 'message': str(e)})
     except Exception as e:
         print(f"Changing an entry failed: {type(e).__name__}")
         return jsonify({'success': False, 'message': 'Could not change that entry. Please try again.'})
+
+
+def update_older_categories(email, name, category):
+    """Give every saved payment with this name the same category. Returns how many changed."""
+    key, changed = payees.payee_key(name), 0
+    if not key:
+        return 0
+    for t in load_transactions(email):
+        if payees.payee_key(t['name']) == key and t['payee_type'] != category:
+            collection_for(t['payment_type']).document(t['id']).update({'payee_type': category})
+            changed += 1
+    return changed
 
 
 # ═════════════════════════════ GROUP API ══════════════════════════════════════
@@ -2058,6 +2162,9 @@ def group_analytics_summary():
         return jsonify({'success': False, 'message': str(e)})
 
 
+GROUP_FIELDS = ('id', 'name', 'amount', 'payment_type', 'payee_type', 'date', 'time', 'submitted_by')
+
+
 @app.route('/api/group-analytics/<group_id>', methods=['GET'])
 @login_required
 def group_analytics_detail(group_id):
@@ -2182,7 +2289,8 @@ def group_analytics_detail(group_id):
                 'top_spenders': top_spenders,
                 'top_categories': top_categories
             },
-            'transactions': group_transactions
+            # Only what the page shows: a UTR identifies a bank transfer, so members do not get each other's
+            'transactions': [{key: t.get(key) for key in GROUP_FIELDS} for t in group_transactions]
         })
     except Exception as e:
         import traceback

@@ -15,6 +15,8 @@ in-memory copy, so the demo never reads or writes the real database, sends email
 
 - **Passbook**: balance, latest entries, this month against last month, savings goal and spending limits
 - **Add receipts**: read up to 10 screenshots at once, check every field, then save. Fields that cannot be read stay blank
+- **Categories that remember**: correct a payee once and later payments start with that category. No AI is used
+- **Duplicate protection**: the 12-digit UTR is read from each receipt, and a repeated payment needs a clear yes
 - **Spending**: months, categories, most-paid names and a weekday by time-of-day map
 - **All entries**: search, filter, edit, delete and download as CSV
 - **Groups**: invite by code, approve members, see shared spending and an equal-split view
@@ -183,6 +185,7 @@ The application will automatically redeploy on every push to the deployment bran
 ```
 app.py               Routes, login, groups and email
 ledger.py            Balances, monthly totals, goals and limits
+payees.py            Remembered categories and duplicate checks
 demo_store.py        Demo data and the in-memory stand-in for Firestore
 receipt_methods.py   Chooses how a receipt is read
 receipt_ocr.py       Tesseract reader        neural_ocr.py   RapidOCR reader
@@ -211,6 +214,8 @@ tests/               python -m unittest discover -s tests
 - `POST /api/upload` - Upload and process receipt image
 - `POST /api/save-transaction` - Save single transaction
 - `POST /api/save-transactions-bulk` - Save multiple transactions
+- `POST /api/check-entries` - Suggest categories and find payments already added
+- `PUT /api/category-rules` - Remember or forget a payee's category
 - `GET /api/transactions` - Get all user transactions
 - `PUT /api/transaction/<id>` - Update transaction
 - `DELETE /api/transaction/<id>` - Delete transaction
