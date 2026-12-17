@@ -21,8 +21,6 @@ const money = value => {
     const digits = Number.isInteger(amount) ? 0 : 2;
     return (value < 0 ? '−₹' : '₹') + amount.toLocaleString('en-IN', { minimumFractionDigits: digits, maximumFractionDigits: 2 });
 };
-// The dot-matrix font leaves a wide gap after commas, so large figures close it
-const printed = value => html`${money(value).split(',').map((part, i) => html`${i ? new Markup('<span class="comma">,</span>') : ''}${part}`)}`;
 const monthName = (key, long = false) => new Date(`${key}-01T00:00`).toLocaleDateString('en-IN', long ? { month: 'long', year: 'numeric' } : { month: 'short' });
 const dayName = date => date ? new Date(`${date}T00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : 'No date';
 const clock = time => {

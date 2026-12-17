@@ -1,6 +1,7 @@
 {% extends "simple_base.html" %}
 {% block title %}Sign in - FinAnalyzer{% endblock %}
 
+{% block top %}{% endblock %}
 {% block content %}
 <div class="entry">
     <div class="opening-cover">
@@ -19,7 +20,7 @@
             <div class="field"><label for="loginEmail">Email</label><input type="email" id="loginEmail" autocomplete="email" required></div>
             {{ ui.password('loginPassword', 'Password', 'current-password') }}
             <button class="btn main">Sign in</button>
-            <button class="text-btn" type="button" data-tab="forgot" style="justify-self:start">Forgot your password?</button>
+            <button class="btn small" type="button" data-tab="forgot" style="justify-self:start">Forgot your password?</button>
         </form>
         <form class="form" id="signup" hidden>
             <div class="field"><label for="signupName">Your name</label><input id="signupName" autocomplete="name" minlength="2" maxlength="80" required></div>
@@ -31,7 +32,7 @@
             <h2>Reset your password</h2>
             <div class="field"><label for="forgotEmail">Email</label><input type="email" id="forgotEmail" autocomplete="email" required><small>We will send you a link to choose a new one.</small></div>
             <button class="btn main">Send reset link</button>
-            <button class="text-btn" type="button" data-tab="signin" style="justify-self:start">Back to sign in</button>
+            <button class="btn small" type="button" data-tab="signin" style="justify-self:start">Back to sign in</button>
         </form>
     </div>
 </div>

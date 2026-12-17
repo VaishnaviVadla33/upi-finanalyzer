@@ -39,8 +39,8 @@ function show() {
     const out = rows.filter(isOut), moneyIn = sum(rows.filter(t => !isOut(t))), moneyOut = sum(out);
     byId('range').textContent = months.length === 1 ? monthName(months[0], true) : `${monthName(months[0], true)} to ${monthName(months.at(-1), true)}`;
 
-    fill('totals', html`<div><dt>Money out</dt><dd class="out">${printed(moneyOut)}</dd></div><div><dt>Money in</dt><dd class="in">${printed(moneyIn)}</dd></div>
-        <div><dt>Kept</dt><dd>${printed(moneyIn - moneyOut)}</dd></div><div><dt>Payments made</dt><dd>${out.length.toLocaleString('en-IN')}</dd></div>`);
+    fill('totals', html`<div><dt>Money out</dt><dd class="out">${money(moneyOut)}</dd></div><div><dt>Money in</dt><dd class="in">${money(moneyIn)}</dd></div>
+        <div><dt>Kept</dt><dd>${money(moneyIn - moneyOut)}</dd></div><div><dt>Payments made</dt><dd>${out.length.toLocaleString('en-IN')}</dd></div>`);
 
     // One month alone has nothing to compare with, so always draw at least three
     const charted = months.length >= 3 ? months : Array.from({ length: 3 }, (_, i) => {

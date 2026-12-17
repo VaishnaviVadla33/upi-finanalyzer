@@ -16,7 +16,7 @@
                     <button class="btn main" type="button" id="choose">Choose screenshots</button>
                     <button class="btn" type="button" id="typeIn">Type it in instead</button>
                 </div>
-                {% if demo %}<button class="text-btn" type="button" id="sample">Try it with a sample receipt</button>{% endif %}
+                {% if demo %}<button class="btn small" type="button" id="sample">Try it with a sample receipt</button>{% endif %}
                 <input type="file" id="files" accept="image/*" multiple hidden>
             </div>
             <div class="form">
@@ -44,7 +44,7 @@
     <section class="sheet passbook" id="printed" hidden>
         <div class="passbook-top"><h2>Printed in your passbook</h2><span class="stamp">SAVED</span></div>
         <table class="ledger" id="printedLedger"></table>
-        <div class="passbook-foot"><a href="/dashboard">Open your passbook</a></div>
+        <div class="passbook-foot"><a class="btn small" href="/dashboard">Open your passbook</a></div>
     </section>
 </div>
 {% endblock %}

@@ -11,9 +11,9 @@
     <section class="sheet" id="start" hidden>
         <div class="sheet-head"><h2>Start here</h2></div>
         <ol class="steps">
-            <li><h3>Add your first receipt</h3><p class="soft">Choose a payment screenshot, or type the payment in.</p><a href="/upload">Add a receipt</a></li>
-            <li><h3>Pick a savings goal</h3><p class="soft">Decide how much you want to keep each month.</p><a href="/settings#goal">Set a goal</a></li>
-            <li><h3>See where money goes</h3><p class="soft">Your months and categories appear once you have a few entries.</p><a href="/analytics">Open Spending</a></li>
+            <li><h3>Add your first receipt</h3><p class="soft">Choose a payment screenshot, or type the payment in.</p><a class="btn small" href="/upload">Add a receipt</a></li>
+            <li><h3>Pick a savings goal</h3><p class="soft">Decide how much you want to keep each month.</p><a class="btn small" href="/settings#goal">Set a goal</a></li>
+            <li><h3>See where money goes</h3><p class="soft">Your months and categories appear once you have a few entries.</p><a class="btn small" href="/analytics">Open Spending</a></li>
         </ol>
     </section>
 
@@ -24,19 +24,19 @@
                 <p class="soft small" id="entryCount"></p>
             </div>
             <table class="ledger" id="ledger"><tbody></tbody></table>
-            <div class="passbook-foot"><a href="/history">See all entries</a></div>
+            <div class="passbook-foot"><a class="btn small" href="/history">See all entries</a></div>
         </section>
 
         <div class="stack">
             <section class="sheet"><h2 id="monthTitle">This month</h2><dl class="facts" id="month"></dl></section>
-            <section class="sheet"><div class="sheet-head"><h2>Savings goal</h2><a class="small" href="/settings#goal">Change</a></div><div id="goal"></div></section>
-            <section class="sheet"><div class="sheet-head"><h2>Spending limits</h2><a class="small" href="/settings#alerts">Change</a></div><div id="alerts"></div></section>
+            <section class="sheet"><div class="sheet-head"><h2>Savings goal</h2><a class="btn small" href="/settings#goal">Change</a></div><div id="goal"></div></section>
+            <section class="sheet"><div class="sheet-head"><h2>Spending limits</h2><a class="btn small" href="/settings#alerts">Change</a></div><div id="alerts"></div></section>
         </div>
     </div>
 
     <div class="cols half">
         <section class="sheet"><div class="sheet-head"><h2>Last six months</h2></div><div id="trend"></div></section>
-        <section class="sheet"><div class="sheet-head"><h2>Where this month's money went</h2><a class="small" href="/analytics">More detail</a></div><div id="categories"></div></section>
+        <section class="sheet"><div class="sheet-head"><h2>Where this month's money went</h2><a class="btn small" href="/analytics">More detail</a></div><div id="categories"></div></section>
     </div>
 
     <section class="sheet"><h2>What you can do here</h2><br>{{ ui.features() }}</section>
@@ -55,7 +55,7 @@
     const data = result.data;
     const now = data.months.at(-1), before = data.months.at(-2);
 
-    fill('balance', printed(data.balance));
+    byId('balance').textContent = money(data.balance);
     byId('entryCount').textContent = data.transaction_count ? plural(data.transaction_count, 'entry', 'entries') : '';
     byId('start').hidden = data.transaction_count > 0;
     if (data.transaction_count) {
@@ -84,14 +84,14 @@
     fill('goal', goal ? html`<p><b class="num">${money(goal.current)}</b> kept of ${money(goal.target)}</p>
             <div class="meter ${goal.current < 0 ? 'over' : ''}"><i style="width:${Math.max(0, Math.min(100, goal.percentage))}%"></i></div>
             <p class="soft small">${goal.status === 'achieved' ? 'You are past this month’s goal.' : goal.current < 0 ? 'You have spent more than came in this month.' : `${money(goal.remaining)} to go this month.`}</p>
-            ${IS_DEMO ? '' : html`<button class="text-btn small" type="button" id="emailGoal">Email me this</button>`}`
+            ${IS_DEMO ? '' : html`<button class="btn small" style="margin-top:.6rem" type="button" id="emailGoal">Email me this</button>`}`
         : goalOn ? html`<p class="soft">Progress shows once you add money received this month.</p>`
-        : html`<p class="soft">Choose an amount to keep each month.</p><a href="/settings#goal">Set a goal</a>`);
+        : html`<p class="soft">Choose an amount to keep each month.</p><br><a class="btn small" href="/settings#goal">Set a goal</a>`);
     if (byId('emailGoal')) byId('emailGoal').onclick = event => send(event.target, '/api/send-savings-email', 'POST', {});
 
     const limits = (saved.settings.spending_alerts || []).filter(a => a.enabled !== false);
     const over = status.triggered_alerts;
-    fill('alerts', !limits.length ? html`<p class="soft">Get a warning before spending runs away.</p><a href="/settings#alerts">Add a limit</a>`
+    fill('alerts', !limits.length ? html`<p class="soft">Get a warning before spending runs away.</p><br><a class="btn small" href="/settings#alerts">Add a limit</a>`
         : !over.length ? html`<p>You are within ${limits.length === 1 ? 'your limit' : `all ${limits.length} limits`}.</p>`
         : html`<ul class="note-list">${over.map(a => html`<li><b class="out">${a.name} is over its limit</b><br>
             <span class="soft">${money(a.current)} spent, ${a.type} limit ${money(a.limit)}</span></li>`)}</ul>`);

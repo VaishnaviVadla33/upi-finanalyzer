@@ -1,6 +1,6 @@
 {% extends "simple_base.html" %}
 {% block title %}FinAnalyzer - Digital UPI passbook{% endblock %}
-{% block top %}<a href="{{ '/dashboard' if user_email else '/auth' }}">{{ 'Open my passbook' if user_email else 'Sign in' }}</a>{% endblock %}
+{% block top %}<a class="btn" href="{{ '/dashboard' if user_email else '/auth' }}">{{ 'Open my passbook' if user_email else 'Sign in' }}</a>{% endblock %}
 
 {% block content %}
 <div class="opening">
