@@ -3,13 +3,13 @@
 <head>
     {{ ui.head() }}
     <title>{% block title %}FinAnalyzer{% endblock %}</title>
-    <meta name="description" content="Turn UPI payment screenshots into a digital passbook that shows where your money goes.">
+    <meta name="description" content="Turn PhonePe payment screenshots into a clear picture of where your money goes.">
 </head>
 <body>
     {{ ui.sprite() }}
     <div class="public">
         <header class="public-top">
-            <a class="brand" href="/"><b>FinAnalyzer</b><span>Digital UPI passbook</span></a>
+            <a class="brand" href="/"><b>FinAnalyzer</b><span>Spending tracker for PhonePe</span></a>
             {% block top %}<a class="btn" href="/demo">Look around the demo</a>{% endblock %}
         </header>
         <main>{% block content %}{% endblock %}</main>

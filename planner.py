@@ -131,7 +131,8 @@ def left_this_month(bill, today, month_end):
 # ── Safe to spend ─────────────────────────────────────────────────────────────
 
 def make_plan(transactions, settings, now=None):
-    today = (now or datetime.now(ledger.IST)).date()
+    now = now or datetime.now(ledger.IST)
+    today = now.date()
     hidden = settings.get("hidden_bills") or []
     hidden_ids = {h["id"] for h in hidden}
     found = find_bills(transactions, today)
@@ -140,7 +141,7 @@ def make_plan(transactions, settings, now=None):
     bill_keys = {b["id"] for b in bills}
 
     month_start, month_end = today.replace(day=1), today.replace(day=calendar.monthrange(today.year, today.month)[1])
-    spent = income = spent_today = recent = 0
+    spent = spent_today = recent = 0
     first_day = None
     for t in transactions:
         if not t["date"] or t["date"] > today.isoformat():
@@ -148,7 +149,6 @@ def make_plan(transactions, settings, now=None):
         day = date.fromisoformat(t["date"])
         first_day = min(first_day or day, day)
         if t["payment_type"] == "credit":
-            income += t["amount"] if day >= month_start else 0
             continue
         key = payee_key(t["name"])
         everyday = key not in bill_keys and f"{key}:{t['amount']:g}" not in bill_keys
@@ -163,8 +163,10 @@ def make_plan(transactions, settings, now=None):
     set_aside = sum(b["amount"] * count for b, count in upcoming)
     goal = settings.get("savings_goal") or {}
     goal = float(goal.get("monthly_target") or 0) if goal.get("enabled") else 0
-    own = float(settings.get("monthly_money") or 0)
-    money = own or income
+    available = ledger.month_money(transactions, settings, now)
+    money = available["amount"]
+    if available["source"] == "usual":
+        goal = 0  # a normal month's spending already leaves out whatever they save
     days_left = (month_end - today).days + 1
 
     # Today's everyday spending comes out of today's share. Everything else has already left the month's money
@@ -172,7 +174,7 @@ def make_plan(transactions, settings, now=None):
     share = max(0, math.floor(pool / days_left))
     after_today = pool - spent_today
     safe = {
-        "ready": money > 0, "source": "own" if own else "income", "money": round(money, 2), "goal": goal,
+        "ready": money > 0, "source": available["source"], "money": round(money, 2), "goal": goal,
         "spent": round(spent - spent_today, 2), "bills": round(set_aside, 2),
         "bill_count": sum(count for _, count in upcoming), "days_left": days_left, "pool": round(pool, 2),
         "share": share, "spent_today": round(spent_today, 2), "left": round(share - spent_today, 2),

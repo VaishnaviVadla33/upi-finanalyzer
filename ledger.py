@@ -1,6 +1,7 @@
-"""Turn saved transactions into the numbers shown in the passbook."""
+"""Turn saved transactions into the numbers the pages show."""
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
+from statistics import median
 
 IST = timezone(timedelta(hours=5, minutes=30))
 CATEGORIES = ["Food", "Transport", "Shopping", "Entertainment", "Utilities", "Other"]
@@ -85,42 +86,82 @@ def summarise(transactions, now=None, months=6, recent=8):
     }
 
 
-def check_goals(transactions, settings, now=None):
-    """Return (savings progress or None, limits that have been reached, whether money came in this month)."""
-    now = now or datetime.now(IST)
+def usual_month(transactions, now):
+    """Return what this person spends in a normal month, or None before there is one whole month to learn from."""
+    dates = [t["date"] for t in transactions if t["date"]]
+    if not dates:
+        return None
+    first, this_month, spent = min(dates), now.strftime("%Y-%m"), defaultdict(float)
+    for t in transactions:
+        month = t["date"][:7]
+        whole = month > first[:7] or first[8:] <= "05"  # entries that start mid-month would look like a cheap month
+        if t["payment_type"] == "debit" and month < this_month and whole:
+            spent[month] += t["amount"]
+    return round(median(spent[month] for month in sorted(spent)[-3:]), 2) if spent else None
+
+
+def month_money(transactions, settings, now):
+    """
+    Work out what this month's spending can be compared with. Many people only add payments they make, so:
+      "own"     an amount they typed in
+      "income"  money that came in, when it is large enough to be their income and not a friend paying them back
+      "usual"   no idea of their money, so compare with what they normally spend
+      None      nothing to compare with yet
+    """
+    start, today = now.strftime("%Y-%m-01"), now.strftime("%Y-%m-%d")
+    income = spent = 0
+    for t in transactions:
+        if start <= t["date"] <= today:
+            if t["payment_type"] == "credit":
+                income += t["amount"]
+            else:
+                spent += t["amount"]
+    usual, own = usual_month(transactions, now), float(settings.get("monthly_money") or 0)
+    if own:
+        amount, source = own, "own"
+    elif income and income >= max(spent, usual or 0) / 2:
+        amount, source = income, "income"
+    else:
+        amount, source = usual or 0, "usual" if usual else None
+    return {"amount": round(amount, 2), "source": source, "spent": round(spent, 2), "usual": usual}
+
+
+def limits_in_use(transactions, settings, now):
+    """Return every limit that is switched on, with how much of it is used."""
     starts = {
         "daily": now, "weekly": now - timedelta(days=now.weekday()),
         "monthly": now.replace(day=1), "yearly": now.replace(month=1, day=1),
     }
-    today = now.strftime("%Y-%m-%d")
-
-    def total(kind, period, category="all"):
-        start = starts.get(period, starts["monthly"]).strftime("%Y-%m-%d")
-        return round(sum(
-            t["amount"] for t in transactions
-            if t["payment_type"] == kind and start <= t["date"] <= today and category in ("all", t["payee_type"])
-        ), 2)
-
-    income, expenses = total("credit", "monthly"), total("debit", "monthly")
-    goal, progress = settings.get("savings_goal") or {}, None
-    target = goal.get("monthly_target") or 0
-    if goal.get("enabled") and target > 0 and income > 0:
-        kept = round(income - expenses, 2)
-        progress = {
-            "target": target, "current": kept, "income": income, "expenses": expenses,
-            "percentage": kept / target * 100, "remaining": max(target - kept, 0),
-            "status": "achieved" if kept >= target else "negative" if kept < 0 else "in_progress",
-        }
-
-    reached = []
+    today, limits = now.strftime("%Y-%m-%d"), []
     for alert in settings.get("spending_alerts") or []:
         limit, period = alert.get("limit") or 0, alert.get("type", "monthly")
         category = alert.get("category", "all")
         category = "Utilities" if category == "Bills" else category
-        spent = total("debit", period, category)
-        if alert.get("enabled", True) and limit > 0 and spent >= limit and alert.get("transaction_type", "debit") == "debit":
-            reached.append({
-                "id": alert.get("id"), "name": alert.get("name", "Limit"), "type": period, "limit": limit,
-                "current": spent, "category": category, "transaction_type": "debit", "percentage": spent / limit * 100,
-            })
-    return progress, reached, income > 0
+        if not alert.get("enabled", True) or limit <= 0 or alert.get("transaction_type", "debit") != "debit":
+            continue
+        start = starts.get(period, starts["monthly"]).strftime("%Y-%m-%d")
+        spent = round(sum(t["amount"] for t in transactions if t["payment_type"] == "debit"
+                          and start <= t["date"] <= today and category in ("all", t["payee_type"])), 2)
+        limits.append({
+            "id": alert.get("id"), "name": alert.get("name", "Limit"), "type": period, "limit": limit, "start": start,
+            "current": spent, "category": category, "transaction_type": "debit", "percentage": spent / limit * 100,
+        })
+    return limits
+
+
+def check_goals(transactions, settings, now=None):
+    """Return (savings progress or None, limits that have been reached, whether this month's money is known)."""
+    now = now or datetime.now(IST)
+    money, progress = month_money(transactions, settings, now), None
+    known = money["source"] in ("own", "income")
+    goal = settings.get("savings_goal") or {}
+    target = goal.get("monthly_target") or 0
+    if goal.get("enabled") and target > 0 and known:
+        kept = round(money["amount"] - money["spent"], 2)
+        progress = {
+            "target": target, "current": kept, "income": money["amount"], "expenses": money["spent"],
+            "percentage": kept / target * 100, "remaining": max(target - kept, 0),
+            "status": "achieved" if kept >= target else "negative" if kept < 0 else "in_progress",
+        }
+    reached = [limit for limit in limits_in_use(transactions, settings, now) if limit["current"] >= limit["limit"]]
+    return progress, reached, known

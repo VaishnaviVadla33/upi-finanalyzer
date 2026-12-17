@@ -10,13 +10,13 @@
             <h2>Savings goal</h2><p class="soft">How much do you want to keep from each month's money?</p><br>
             <form class="form" id="goalForm">
                 <div class="field"><label for="target">Keep each month (₹)</label><input id="target" type="number" min="1" step="1" inputmode="numeric" required></div>
-                <label class="check"><input type="checkbox" id="goalOn" checked><span>Show progress on my passbook page</span></label>
+                <label class="check"><input type="checkbox" id="goalOn" checked><span>Show progress on my home page</span></label>
                 <button class="btn main">Save goal</button>
             </form>
         </section>
 
         <section class="sheet" id="alerts">
-            <h2>Spending limits</h2><p class="soft">You see a warning on your passbook page when you reach one.</p>
+            <h2>Spending limits</h2><p class="soft">Like an alarm: choose an amount for everything or for one category, such as ₹2,000 a month on food. You are notified at 80% and again when you reach it.</p>
             <ul class="people" id="limitList"></ul><br>
             <form class="form" id="limitForm">
                 <div class="form-grid">
@@ -26,6 +26,24 @@
                     <div class="field"><label for="limitCategory">For</label><select id="limitCategory"></select></div>
                 </div>
                 <button class="btn">Add limit</button>
+            </form>
+        </section>
+
+        <section class="sheet" id="notifications">
+            <h2>Notifications</h2><p class="soft">Payments are checked when you add them here. FinAnalyzer cannot see payments you have not added.</p><br>
+            <form class="form" id="notifyForm">
+                <fieldset><legend>Tell me when</legend>
+                    <label class="check"><input type="checkbox" name="limits"><span>I get close to a spending limit, or reach it</span></label>
+                    <label class="check"><input type="checkbox" name="savings"><span>I spend my savings, or more than this month's money</span></label>
+                    <label class="check"><input type="checkbox" name="unusual"><span>I spend 25% more than in a usual month</span></label>
+                </fieldset>
+                <fieldset><legend>Where</legend>
+                    <p>Always under Notifications in this app.</p>
+                    <label class="check"><input type="checkbox" name="email"><span>By email to {{ user_email }}<small class="soft" id="emailNote"></small></span></label>
+                    <p id="deviceNote"></p>
+                    <div class="row"><button class="btn small" type="button" id="deviceButton" hidden></button>
+                        <button class="btn small" type="button" id="testButton" hidden>Send a test</button></div>
+                </fieldset>
             </form>
         </section>
 
@@ -76,6 +94,40 @@
 const PERIODS = { daily: 'each day', weekly: 'each week', monthly: 'each month', yearly: 'each year' };
 fill('limitCategory', html`<option value="all">All spending</option>${categoryOptions()}`);
 
+const notifyForm = byId('notifyForm');
+let pushKey = null, deviceOn = false;
+async function drawDelivery() {
+    const result = await api('/api/notifications');
+    if (!result.success) return;
+    pushKey = result.push_key;
+    deviceOn = Boolean(await thisDevice());
+    const email = notifyForm.elements.email;
+    email.disabled = !result.email_ready && !email.checked;
+    byId('emailNote').textContent = result.email_ready ? '' : IS_DEMO ? ' (not in the demo)' : ' (email is not set up on this server yet)';
+    const blocked = canPush && Notification.permission === 'denied';
+    byId('deviceNote').textContent = IS_DEMO ? 'With your own account, this phone or computer can show them even when the app is closed.'
+        : !pushKey ? 'Phone and computer notifications are not set up on this server yet.'
+        : !canPush ? 'This browser cannot show notifications. On an iPhone, first add FinAnalyzer to your Home Screen.'
+        : blocked ? 'Notifications are blocked. Allow them for this site in your browser’s settings.'
+        : deviceOn ? 'This device shows them, even when the app is closed.' : 'This device can show them, even when the app is closed.';
+    byId('deviceButton').hidden = IS_DEMO || !pushKey || !canPush || blocked;
+    byId('deviceButton').textContent = deviceOn ? 'Turn off on this device' : 'Turn on for this device';
+    byId('testButton').hidden = !deviceOn && !(email.checked && result.email_ready);
+}
+notifyForm.onchange = async event => {
+    const result = await send(null, '/api/user-settings/notify', 'PUT', { [event.target.name]: event.target.checked });
+    if (!result.success) event.target.checked = !event.target.checked;
+    drawDelivery();
+};
+byId('deviceButton').onclick = async event => {
+    event.target.disabled = true;
+    const result = deviceOn ? await turnOffDevice() : await turnOnDevice(pushKey);
+    event.target.disabled = false;
+    toast(result.message, !result.success);
+    drawDelivery();
+};
+byId('testButton').onclick = event => send(event.target, '/api/notifications/test', 'POST', {});
+
 async function loadSettings() {
     const result = await api('/api/user-settings');
     if (!result.success) return toast(result.message || 'Could not load your settings.', true);
@@ -83,6 +135,8 @@ async function loadSettings() {
     byId('target').value = goal.monthly_target || '';
     byId('goalOn').checked = goal.monthly_target ? Boolean(goal.enabled) : true;
     drawRules(result.settings.category_rules || []);
+    Object.entries({ limits: true, savings: true, unusual: true, email: false, ...result.settings.notify })
+        .forEach(([name, on]) => { if (notifyForm.elements[name]) notifyForm.elements[name].checked = on; });
     fill('limitList', limits.map(a => html`<li><div><b>${a.name}</b><br><span class="soft">${money(a.limit)} ${PERIODS[a.type] || ''}, ${!a.category || a.category === 'all' ? 'all spending' : categoryLabel(a.category).toLowerCase()}</span></div>
         <label class="check"><input type="checkbox" data-toggle="${a.id}" ${a.enabled === false ? '' : new Markup('checked')}><span>On</span></label>
         <button class="icon-btn" type="button" data-remove="${a.id}" aria-label="Remove ${a.name}">${icon('bin')}</button></li>`));
@@ -137,7 +191,7 @@ document.querySelectorAll('[name=theme]').forEach(input => {
 byId('download').onclick = async () => {
     const result = await api('/api/transactions');
     if (!result.success) return toast(result.message, true);
-    downloadEntries(`passbook-${isoDay(new Date())}.csv`, result.transactions);
+    downloadEntries(`finanalyzer-${isoDay(new Date())}.csv`, result.transactions);
 };
 byId('deleteAll').onclick = () => {
     const dialog = openDialog('Delete all entries?', html`<form class="form"><p>Every entry, your goal, limits, plan and remembered categories will be deleted. This cannot be undone, so download a copy first if you might need it.</p>
@@ -149,6 +203,6 @@ byId('deleteAll').onclick = () => {
         if (result.success) { dialog.close(); loadSettings(); }
     };
 };
-loadSettings();
+loadSettings().then(drawDelivery);
 </script>
 {% endblock %}

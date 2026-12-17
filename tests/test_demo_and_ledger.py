@@ -1,4 +1,4 @@
-"""Demo mode, passbook totals, account actions and group privacy. No real database is used."""
+"""Demo mode, totals, account actions and group privacy. No real database is used."""
 import os
 import sys
 import unittest
@@ -35,7 +35,7 @@ class LedgerTests(unittest.TestCase):
         self.assertEqual((result["balance"], result["transaction_count"]), (50, 3))
         self.assertEqual(result["month_categories"], {"Food": 30})
 
-    def test_new_person_has_an_empty_passbook(self):
+    def test_new_person_starts_at_zero(self):
         self.assertEqual(ledger.summarise([], self.NOW)["balance"], 0)
 
     def test_utc_dates_are_shown_in_indian_time(self):

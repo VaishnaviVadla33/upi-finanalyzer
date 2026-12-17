@@ -9,26 +9,28 @@
 <a class="skip" href="#content">Skip to the page</a>
 <div class="phone-top">
     <a class="brand" href="/dashboard"><b>FinAnalyzer</b></a>
-    <button type="button" data-guide>{{ ui.icon('guide') }} Guide</button>
+    <div class="row"><button type="button" data-alerts>{{ ui.icon('bell') }} Alerts <i class="count" hidden></i></button>
+        <button type="button" data-guide>{{ ui.icon('guide') }} Guide</button></div>
 </div>
 <div class="book">
     <aside class="cover">
-        <a class="brand" href="/dashboard"><b>FinAnalyzer</b><span>Digital UPI passbook</span></a>
+        <a class="brand" href="/dashboard"><b>FinAnalyzer</b><span>Spending tracker for PhonePe</span></a>
         <nav class="tabs" aria-label="Main">
             {% for key, url, icon, name, hint in [
-                ('dashboard', '/dashboard', 'book', 'Passbook', 'Balance and latest entries'),
+                ('dashboard', '/dashboard', 'book', 'Home', 'This month and latest entries'),
                 ('upload', '/upload', 'add', 'Add receipts', 'From screenshots or by hand'),
                 ('analytics', '/analytics', 'chart', 'Spending', 'Where your money goes'),
                 ('map', '/map', 'map', 'Money map', 'Who you pay most'),
-                ('plan', '/plan', 'plan', 'Plan', 'Bills due, safe to spend'),
+                ('plan', '/plan', 'plan', 'Plan', 'Bills due, what you can spend'),
                 ('history', '/history', 'list', 'All entries', 'Search, fix or download'),
                 ('group', '/group', 'people', 'Groups', 'Family, flatmates, trips'),
-                ('settings', '/settings', 'settings', 'Settings', 'Goal, limits, password'),
+                ('settings', '/settings', 'settings', 'Settings', 'Goal, limits, notifications'),
             ] %}
             <a href="{{ url }}" {% if active_page == key %}aria-current="page"{% endif %}>{{ ui.icon(icon) }}<b>{{ name }}</b><small>{{ hint }}</small></a>
             {% endfor %}
         </nav>
         <div class="cover-foot">
+            <button type="button" data-alerts>{{ ui.icon('bell') }} Notifications <i class="count" hidden></i></button>
             <button type="button" data-guide>{{ ui.icon('guide') }} What can I do here?</button>
             <button type="button" onclick="setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark')">{{ ui.icon('moon') }} Light or dark</button>
             <a href="/logout">{{ ui.icon('leave') }} {{ 'Leave demo' if demo else 'Sign out' }}</a>
@@ -36,12 +38,12 @@
         </div>
     </aside>
     <main class="page" id="content">
-        {% if demo %}<div class="demo-note"><span><b>Demo passbook.</b> The people and payments are made up. Change anything you like.</span><a class="btn small" href="/auth?tab=signup">Create your own</a></div>{% endif %}
+        {% if demo %}<div class="demo-note"><span><b>This is a demo.</b> The people and payments are made up. Change anything you like.</span><a class="btn small" href="/auth?tab=signup">Create your own</a></div>{% endif %}
         {% block content %}{% endblock %}
     </main>
 </div>
 <nav class="phone-bar" aria-label="Main">
-    {% for key, url, icon, name in [('dashboard', '/dashboard', 'book', 'Passbook'), ('history', '/history', 'list', 'Entries'), ('upload', '/upload', 'add', 'Add'), ('analytics', '/analytics', 'chart', 'Spending')] %}
+    {% for key, url, icon, name in [('dashboard', '/dashboard', 'book', 'Home'), ('history', '/history', 'list', 'Entries'), ('upload', '/upload', 'add', 'Add'), ('analytics', '/analytics', 'chart', 'Spending')] %}
     <a href="{{ url }}" {% if key == 'upload' %}class="add"{% endif %} {% if active_page == key %}aria-current="page"{% endif %}>{{ ui.icon(icon) }}{{ name }}</a>
     {% endfor %}
     <button type="button" id="moreButton" {% if active_page in ('map', 'plan', 'group', 'settings') %}aria-current="true"{% endif %}>{{ ui.icon('more') }}More</button>
@@ -50,9 +52,9 @@
 <template id="guideContent">{{ ui.features() }}</template>
 <template id="moreContent"><div class="guide-list">
     <a href="/map">{{ ui.icon('map') }}<b>Money map</b><span>The people and shops you pay most</span></a>
-    <a href="/plan">{{ ui.icon('plan') }}<b>Plan</b><span>Bills due, safe to spend today</span></a>
+    <a href="/plan">{{ ui.icon('plan') }}<b>Plan</b><span>Bills due, what you can spend today</span></a>
     <a href="/group">{{ ui.icon('people') }}<b>Groups</b><span>Family, flatmates, trips</span></a>
-    <a href="/settings">{{ ui.icon('settings') }}<b>Settings</b><span>Goal, limits, password, light or dark</span></a>
+    <a href="/settings">{{ ui.icon('settings') }}<b>Settings</b><span>Goal, limits, notifications, password</span></a>
     <a href="/logout">{{ ui.icon('leave') }}<b>{{ 'Leave demo' if demo else 'Sign out' }}</b><span>{{ user_name or user_email }}</span></a>
 </div></template>
 <script>const CATEGORIES = {{ categories|tojson }}, ME = {{ user_email|tojson }}, IS_DEMO = {{ demo|tojson }};</script>

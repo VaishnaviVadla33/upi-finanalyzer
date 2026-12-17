@@ -110,7 +110,7 @@ const inDates = () => entries.filter(t => (!byId('from').value || t.date >= byId
 
 function showSpending() {
     const rows = inDates(), out = rows.filter(isOut), total = sum(out);
-    if (!rows.length) return fill('panel', html`<div class="empty"><h3>No entries in these dates</h3><p>Entries appear when members add receipts to their own passbook.</p></div>`);
+    if (!rows.length) return fill('panel', html`<div class="empty"><h3>No entries in these dates</h3><p>Entries appear when members add receipts to their own account.</p></div>`);
     const people = group.members.filter(m => m.status !== 'pending').map(m => [m.name || m.email, sum(out.filter(t => t.submitted_by === m.email))]);
     const share = total / people.length;
     fill('panel', html`<dl class="facts"><div><dt>Spent together</dt><dd class="out">${money(total)}</dd></div><div><dt>Received together</dt><dd class="in">${money(sum(rows.filter(t => !isOut(t))))}</dd></div></dl><br>
@@ -230,7 +230,7 @@ byId('create').onclick = () => {
 };
 byId('join').onclick = () => {
     const dialog = openDialog('Join a group', html`<form class="form"><div class="field"><label for="code">Invite code</label><input id="code" maxlength="6" minlength="6" required autocomplete="off" style="text-transform:uppercase"></div>
-        <p class="soft">Once you are in, members can see the entries in your passbook, and you can see theirs.</p><div class="dialog-foot"><button class="btn main">Join group</button></div></form>`);
+        <p class="soft">Once you are in, members can see the entries in your account, and you can see theirs.</p><div class="dialog-foot"><button class="btn main">Join group</button></div></form>`);
     dialog.querySelector('form').onsubmit = async event => {
         event.preventDefault();
         const result = await send(event.submitter, '/api/join-group', 'POST', { invite_code: byId('code').value });

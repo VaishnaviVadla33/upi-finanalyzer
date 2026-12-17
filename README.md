@@ -1,6 +1,6 @@
-# FinAnalyzer - Digital UPI Passbook
+# FinAnalyzer - Spending Tracker for PhonePe
 
-Turn UPI payment screenshots into a passbook with a running balance, and see where the money goes.
+Turn PhonePe payment screenshots into a clear picture of where your money goes, and hear about it when you spend too much.
 
 ## Live Demo
 
@@ -8,19 +8,22 @@ Visit the live application: [https://upi-finanalyzer.onrender.com/](https://upi-
 
 ## Try it without an account
 
-Open `/demo`. It fills a passbook with six months of made-up payments and a sample group. Each visitor gets a private
+Open `/demo`. It has six months of made-up payments and a sample group. Each visitor gets a private
 in-memory copy, so the demo never reads or writes the real database, sends email or uses the Gemini quota.
 
 ## What it does
 
-- **Passbook**: balance, latest entries, this month against last month, savings goal and spending limits
+- **Home**: totals, latest entries, this month against last month, savings goal and spending limits
 - **Add receipts**: read up to 10 screenshots at once, check every field, then save. Fields that cannot be read stay blank
 - **Categories that remember**: correct a payee once and later payments start with that category. No AI is used
 - **Duplicate protection**: the 12-digit UTR is read from each receipt, and a repeated payment needs a clear yes
 - **Money map**: an interactive picture of the people and shops you pay. Coin size shows the amount, line width the number
   of payments. Drawn in SVG without a chart library
 - **Plan**: finds rent, subscriptions and 28-day recharges from past entries, shows what is safe to spend today after
-  bills and savings, and forecasts the end of the month
+  bills and savings, and forecasts the end of the month. No salary is needed: with only payments to go on, it compares this
+  month with the person's own usual month and says so
+- **Notifications**: in the app, on a phone or computer (Web Push, even when the app is closed) and by email. Sent once per
+  period at 80% and 100% of a limit, when savings are being spent, and at 25% above a usual month
 - **Spending**: months, categories, most-paid names and a weekday by time-of-day map
 - **All entries**: search, filter, edit, delete and download as CSV
 - **Groups**: invite by code, approve members, see shared spending and an equal-split view
@@ -122,6 +125,9 @@ FIREBASE_MEASUREMENT_ID=G-XXXXXXXXXX
 # Email Configuration (Gmail SMTP)
 SENDER_EMAIL=your-email@gmail.com
 SENDER_APP_PASSWORD=your-16-char-app-password
+
+# Optional: phone and computer notifications. Make one with: python push.py
+VAPID_PRIVATE_KEY=your-generated-key
 ```
 
 #### 7. Gmail App Password Setup
@@ -191,6 +197,8 @@ app.py               Routes, login, groups and email
 ledger.py            Balances, monthly totals, goals and limits
 payees.py            Remembered categories and duplicate checks
 planner.py           Repeating bills, safe to spend and the forecast
+notifications.py     Decides when spending deserves a notification
+push.py              Sends notifications to browsers
 demo_store.py        Demo data and the in-memory stand-in for Firestore
 receipt_methods.py   Chooses how a receipt is read
 receipt_ocr.py       Tesseract reader        neural_ocr.py   RapidOCR reader
@@ -209,7 +217,7 @@ tests/               python -m unittest discover -s tests
 - `POST /api/forgot-password` - Request password reset
 - `POST /reset-password` - Reset password with token
 - `GET /logout` - User logout
-- `GET /demo` - Open the demo passbook
+- `GET /demo` - Open the demo
 - `PUT /api/account` - Change name
 - `PUT /api/account/password` - Change password
 - `DELETE /api/account/entries` - Delete all entries, the goal and limits
@@ -231,6 +239,9 @@ tests/               python -m unittest discover -s tests
 
 - `GET /api/dashboard-data` - Get dashboard summary
 - `GET /api/dashboard-alerts` - Get active alerts and savings progress
+- `GET /api/notifications` - List notifications. `POST /read` marks them read, `POST /test` sends a test
+- `POST /api/notifications/devices` - Turn on this browser (`DELETE` turns it off)
+- `PUT /api/user-settings/notify` - Choose which notifications to get, and email
 
 ### Group Endpoints
 

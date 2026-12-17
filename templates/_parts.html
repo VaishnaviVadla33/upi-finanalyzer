@@ -58,17 +58,18 @@
 {% macro features(public=false) %}
 <div class="guide-list">
     {% for name, url, title, text in [
-        ('add', '/upload', 'Add receipts', 'Choose UPI payment screenshots. The amount, name, date and time are read for you to check.'),
+        ('add', '/upload', 'Add receipts', 'Choose PhonePe payment screenshots. The amount, name, date and time are read for you to check.'),
         ('tick', '/upload', 'Never count a payment twice', 'You are warned when a receipt looks already added.'),
-        ('book', '/dashboard', 'See your balance', 'Every payment is printed in your passbook with a running balance.'),
+        ('book', '/dashboard', 'See everything in one place', 'Your latest payments, this month’s total, bills and limits.'),
         ('chart', '/analytics', 'See where money goes', 'Compare months, categories, shops and the times you spend most.'),
         ('map', '/map', 'Explore your money map', 'See the people and shops you pay, with bigger coins for more money.'),
-        ('plan', '/plan', 'Know what is safe to spend', 'See today’s amount after bills and savings are set aside.'),
+        ('plan', '/plan', 'Know what is safe to spend', 'See an amount for today, even if you never enter a salary.'),
         ('bell', '/plan', 'See bills before they are due', 'Rent, subscriptions and 28-day recharges are found for you.'),
         ('list', '/history', 'Find or fix an entry', 'Search, correct, delete or download your entries.'),
         ('tag', '/settings#categories', 'Categories that remember', 'Correct a shop once and its next payments get the right category.'),
         ('goal', '/settings#goal', 'Set a savings goal', 'Pick an amount to keep each month and watch your progress.'),
-        ('settings', '/settings#alerts', 'Set spending limits', 'Get a warning when a day, week, month or category goes over.'),
+        ('settings', '/settings#alerts', 'Set spending limits', 'For a day, week, month or year, on everything or one category such as food.'),
+        ('bell', '/settings#notifications', 'Get notified', 'Hear about it on this device or by email when you spend too much.'),
         ('people', '/group', 'Share with a group', 'See spending together with family, flatmates or friends.'),
         ('settings', '/settings', 'Change your details', 'Update your name, password and colours, or delete your entries.'),
     ] %}

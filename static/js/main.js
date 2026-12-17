@@ -57,7 +57,12 @@ async function api(url, method = 'GET', body) {
             return { success: false, message: 'Please sign in again.' };
         }
         if (response.status === 413) return { success: false, message: 'That image is too large. Please use one under 12 MB.' };
-        return await response.json();
+        const result = await response.json();
+        if (result.alerts?.length) {
+            result.alerts.forEach(alert => toast(`${alert.title}. ${alert.text}`, true));
+            countAlerts();
+        }
+        return result;
     } catch {
         return { success: false, message: 'Could not reach the server. Check your connection and try again.' };
     }
@@ -105,8 +110,8 @@ const ask = (title, message, action) => new Promise(resolve => {
     dialog.addEventListener('close', () => resolve(false));
 });
 
-// ── Passbook lines ──────────────────────────────────────────────────────────
-const ledgerHead = (extra = '') => html`<thead><tr><th>Date</th><th>Particulars</th><th class="amount">Money out</th><th class="amount">Money in</th>${extra}</tr></thead>`;
+// ── Entry lines ──────────────────────────────────────────────────────────
+const ledgerHead = (extra = '') => html`<thead><tr><th>Date</th><th>Name</th><th class="amount">Money out</th><th class="amount">Money in</th>${extra}</tr></thead>`;
 // The empty cells must stay truly empty: phones hide them with td:empty
 const ledgerRow = (t, extra = '', i = 0) => html`<tr style="--i:${i}">
     <td class="when">${dayName(t.date)} <small>${clock(t.time)}</small></td>
@@ -215,3 +220,67 @@ document.addEventListener('click', event => {
         fill(eye, icon(show ? 'eye-off' : 'eye'));
     }
 });
+
+// ── Notifications ───────────────────────────────────────────────────────────
+function showUnread(count) {
+    document.querySelectorAll('.count').forEach(badge => {
+        badge.hidden = !count;
+        badge.textContent = count;
+        badge.setAttribute('aria-label', `${count} new`);
+    });
+}
+async function countAlerts() {
+    const result = await api('/api/notifications');
+    if (result.success) showUnread(result.unread);
+}
+async function openAlerts() {
+    const result = await api('/api/notifications');
+    if (!result.success) return toast(result.message, true);
+    openDialog('Notifications', html`${result.items.length ? html`<ul class="note-list">${result.items.map(item => html`<li>
+            <b class="${item.read ? '' : 'out'}">${item.title}</b><br>${item.text}<br>
+            <small class="soft">${dayName(item.at.slice(0, 10))}, ${clock(item.at.slice(11, 16))}${item.read ? '' : ' · New'}</small></li>`)}</ul>`
+        : html`<p>Nothing yet. You will see a message here when you get close to a limit or spend more than you planned.</p>`}
+        <div class="dialog-foot"><a class="btn" href="/settings#notifications">Notification settings</a></div>`);
+    if (result.unread && (await api('/api/notifications/read', 'POST')).success) showUnread(0);
+}
+
+const canPush = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+const thisDevice = async () => canPush ? (await (await navigator.serviceWorker.getRegistration('/'))?.pushManager.getSubscription()) || null : null;
+
+async function turnOnDevice(key) {
+    if (await Notification.requestPermission() !== 'granted') return { success: false, message: 'Your browser is blocking notifications. Allow them for this site in the browser’s settings, then try again.' };
+    try {
+        await navigator.serviceWorker.register('/sw.js');
+        const { pushManager } = await navigator.serviceWorker.ready;
+        await (await pushManager.getSubscription())?.unsubscribe();
+        const bytes = Uint8Array.from(atob(key.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+        // Some browsers never answer when their push service cannot be reached
+        const device = await Promise.race([pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bytes }),
+            new Promise((_, fail) => setTimeout(() => fail(new Error('timeout')), 20000))]);
+        const result = await api('/api/notifications/devices', 'POST', device.toJSON());
+        if (!result.success) await device.unsubscribe();
+        return result;
+    } catch {
+        return { success: false, message: 'This browser could not turn on notifications. Try again in a minute, or use another browser such as Edge.' };
+    }
+}
+async function turnOffDevice() {
+    const device = await thisDevice();
+    if (!device) return { success: true, message: 'Notifications are off for this device.' };
+    await device.unsubscribe();
+    return api('/api/notifications/devices', 'DELETE', { endpoint: device.endpoint });
+}
+
+if (byId('toasts') && typeof ME !== 'undefined' && ME) {
+    countAlerts();
+    document.addEventListener('click', async event => {
+        if (event.target.closest('[data-alerts]')) return openAlerts();
+        // Whoever signs in next on this device must not get this person's notifications
+        const leave = event.target.closest('a[href="/logout"]');
+        if (leave && canPush) {
+            event.preventDefault();
+            await Promise.race([turnOffDevice().catch(() => {}), new Promise(done => setTimeout(done, 3000))]);
+            location.href = '/logout';
+        }
+    });
+}

@@ -1,9 +1,9 @@
 {% extends "base.html" %}
-{% block title %}Passbook - FinAnalyzer{% endblock %}
+{% block title %}Home - FinAnalyzer{% endblock %}
 
 {% block content %}
 <header class="page-head">
-    <div><h1>{{ (user_name or 'Your').split(' ')[0] }}{{ "'s passbook" if user_name else ' passbook' }}</h1></div>
+    <div><h1>{{ (user_name or 'Your').split(' ')[0] }}{{ "'s money" if user_name else ' money' }}</h1></div>
     <a class="btn main" href="/upload">{{ ui.icon('add') }} Add receipts</a>
 </header>
 
@@ -59,27 +59,30 @@
     const data = result.data;
     const now = data.months.at(-1), before = data.months.at(-2);
 
-    byId('balance').textContent = money(data.balance);
+    // People who only add payments they make would see a meaningless negative balance
+    const hasIncome = data.total_income > 0;
+    byId('balanceLabel').textContent = hasIncome ? 'Balance of the entries you added' : 'Total of the payments you added';
+    byId('balance').textContent = money(hasIncome ? data.balance : data.total_expenses);
     byId('entryCount').textContent = data.transaction_count ? plural(data.transaction_count, 'entry', 'entries') : '';
     byId('start').hidden = data.transaction_count > 0;
     if (data.transaction_count) {
-        fill('ledger', html`${ledgerHead(html`<th class="amount">Balance</th>`)}<tbody>${data.recent_transactions.map(t => ledgerRow(t, balanceCell(t)))}</tbody>`);
+        fill('ledger', html`${ledgerHead(hasIncome ? html`<th class="amount">Balance</th>` : '')}<tbody>${data.recent_transactions.map(t => ledgerRow(t, hasIncome ? balanceCell(t) : ''))}</tbody>`);
     } else {
-        byId('ledger').outerHTML = toMarkup(html`<div class="empty"><h3>No entries yet</h3><p>Your payments will be printed here.</p></div>`);
+        byId('ledger').outerHTML = toMarkup(html`<div class="empty"><h3>No entries yet</h3><p>Your payments will be listed here.</p></div>`);
     }
 
     byId('monthTitle').textContent = monthName(now.month, true);
     fill('month', html`<div><dt>Money in</dt><dd class="in">${money(now.in)}</dd></div>
         <div><dt>Money out</dt><dd class="out">${money(now.out)}</dd></div>
-        <div><dt>Kept so far</dt><dd>${money(now.in - now.out)}</dd></div>
+        ${now.in ? html`<div><dt>Kept so far</dt><dd>${money(now.in - now.out)}</dd></div>` : ''}
         <div><dt class="soft">Money out, all of ${monthName(before.month)}</dt><dd class="soft">${money(before.out)}</dd></div>`);
     byId('today').hidden = !data.transaction_count;
-    const { safe, forecast, bills, month_end: end } = data.plan, next = bills.find(b => b.late <= 10);
-    fill('todayFacts', html`<div><dt>Safe to spend today</dt>${!safe.ready ? html`<dd>₹-</dd><small>Add this month’s money in, or set an amount in your plan</small>`
-            : safe.short ? html`<dd class="out">₹0</dd><small>${money(safe.short)} over this month’s plan</small>`
-            : html`<dd class="${safe.left < 0 ? 'out' : 'in'}">${money(safe.left)}</dd><small>${safe.left < 0 ? `over today’s ${money(safe.share)}` : 'after bills and savings'}</small>`}</div>
+    const { safe, forecast, bills, month_end: end } = data.plan, usual = safe.source === 'usual', next = bills.find(b => b.late <= 10);
+    fill('todayFacts', html`<div><dt>${usual ? 'Today, to match your usual month' : 'Safe to spend today'}</dt>${!safe.ready ? html`<dd>₹-</dd><small>Set an amount for the month in your plan</small>`
+            : safe.short ? html`<dd class="out">₹0</dd><small>${money(safe.short)} over ${usual ? 'your usual month' : 'this month’s plan'}</small>`
+            : html`<dd class="${safe.left < 0 ? 'out' : 'in'}">${money(safe.left)}</dd><small>${safe.left < 0 ? `over today’s ${money(safe.share)}` : usual ? 'after bills' : 'after bills and savings'}</small>`}</div>
         <div><dt>Next bill</dt>${next ? html`<dd>${money(next.amount)}</dd><small>${next.name}, ${next.late ? 'expected' : 'due'} ${dayName(next.due)}</small>` : html`<dd>None</dd><small>Found after three repeats</small>`}</div>
-        <div class="wide"><dt>${forecast && forecast.keep < 0 ? 'Likely to be short' : 'Likely to keep'}</dt>${forecast ? html`<dd class="${forecast.keep < 0 ? 'out' : ''}">${money(Math.abs(forecast.keep))}</dd><small>by ${dayName(end)}</small>` : html`<dd>₹-</dd><small>Needs two weeks of entries</small>`}</div>
+        <div class="wide"><dt>${usual && forecast ? `Heading ${forecast.keep < 0 ? 'above' : 'below'} your usual` : forecast && forecast.keep < 0 ? 'Likely to be short' : 'Likely to keep'}</dt>${forecast ? html`<dd class="${forecast.keep < 0 ? 'out' : ''}">${money(Math.abs(forecast.keep))}</dd><small>by ${dayName(end)}</small>` : html`<dd>₹-</dd><small>Needs two weeks of entries</small>`}</div>
         <div class="wide" style="align-self:center"><a class="btn" href="/plan">${icon('plan')} See the plan</a></div>`);
     monthChart('trend', data.months);
     barList('categories', Object.entries(data.month_categories).map(([name, value]) => [categoryLabel(name), value]));
@@ -95,9 +98,9 @@
     const goalOn = saved.settings.savings_goal?.enabled;
     fill('goal', goal ? html`<p><b class="num">${money(goal.current)}</b> kept of ${money(goal.target)}</p>
             <div class="meter ${goal.current < 0 ? 'over' : ''}"><i style="width:${Math.max(0, Math.min(100, goal.percentage))}%"></i></div>
-            <p class="soft small">${goal.status === 'achieved' ? 'You are past this month’s goal.' : goal.current < 0 ? 'You have spent more than came in this month.' : `${money(goal.remaining)} to go this month.`}</p>
+            <p class="soft small">${goal.status === 'achieved' ? 'You are past this month’s goal.' : goal.current < 0 ? 'You have spent more than this month’s money.' : `${money(goal.remaining)} to go this month.`}</p>
             ${IS_DEMO ? '' : html`<button class="btn small" style="margin-top:.6rem" type="button" id="emailGoal">Email me this</button>`}`
-        : goalOn ? html`<p class="soft">Progress shows once you add money received this month.</p>`
+        : goalOn ? html`<p class="soft">Tell us how much money you have for the month to see your progress.</p><br><a class="btn small" href="/plan">Set an amount</a>`
         : html`<p class="soft">Choose an amount to keep each month.</p><br><a class="btn small" href="/settings#goal">Set a goal</a>`);
     if (byId('emailGoal')) byId('emailGoal').onclick = event => send(event.target, '/api/send-savings-email', 'POST', {});
 

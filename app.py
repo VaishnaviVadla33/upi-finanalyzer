@@ -9,6 +9,8 @@ import hashlib
 import secrets
 from datetime import datetime
 import os
+import threading
+import time
 import json                          # ← REQUIRED for load_firebase_config()
 import firebase_admin
 from firebase_admin import credentials, firestore, auth
@@ -34,8 +36,10 @@ os.environ['GRPC_TRACE']     = ''
 import demo_store
 import gemini_ocr
 import ledger
+import notifications
 import payees
 import planner
+import push
 from receipt_methods import available_methods, extract_transaction_details
 
 app = Flask(__name__, template_folder='templates', static_folder='static')
@@ -109,6 +113,7 @@ debit_collection  = LocalProxy(lambda: current_store().collection('debit_transac
 groups_collection = LocalProxy(lambda: current_store().collection('groups'))
 users_collection  = LocalProxy(lambda: current_store().collection('users'))
 user_settings_collection = LocalProxy(lambda: current_store().collection('user_settings'))
+notifications_collection = LocalProxy(lambda: current_store().collection('notifications'))
 
 if real_db:
     # Auto-fix string dates on startup
@@ -136,7 +141,6 @@ if real_db:
             pass
     
     # Run migration in background
-    import threading
     threading.Thread(target=fix_string_dates, daemon=True).start()
 
 # ── Firebase client config loader ─────────────────────────────────────────────
@@ -259,9 +263,17 @@ def valid_email(e: str) -> bool:
 
 # ── Email Notification Helpers ────────────────────────────────────────────────
 def send_email_notification(to_email, subject, body):
-    """Send email notification using Gmail SMTP"""
     if is_demo():
         return False  # anyone can open the demo, so it must never send email
+    return deliver_email(to_email, subject, body)
+
+
+def email_ready():
+    return bool(os.getenv('SENDER_APP_PASSWORD', '').strip())
+
+
+def deliver_email(to_email, subject, body):
+    """Send one email with Gmail. Runs outside a request too, so the caller must rule out demo visitors."""
     try:
         SENDER_EMAIL = os.getenv('SENDER_EMAIL', 'baluvadla444@gmail.com')
         SENDER_PASSWORD = os.getenv('SENDER_APP_PASSWORD', '').strip()
@@ -281,6 +293,7 @@ def send_email_notification(to_email, subject, body):
         
         return True
     except Exception as e:
+        print(f"Email failed: {type(e).__name__}")
         return False
 
 def send_savings_report_email(user_email, savings_data):
@@ -386,6 +399,13 @@ def page_defaults():
 @app.route('/favicon.ico')
 def favicon():
     return app.send_static_file('favicon.ico')
+
+@app.route('/sw.js')
+def service_worker():
+    # Served from the top folder, because a service worker only covers pages below its own address
+    response = app.send_static_file('js/sw.js')
+    response.headers['Cache-Control'] = 'no-cache'
+    return response
 
 @app.route('/health')
 def health_check():
@@ -892,7 +912,8 @@ def save_entries(rows):
 
     email, saved = session['user_email'], 0
     try:
-        found = find_duplicates([as_shown(entry) for entry in entries], load_transactions(email))
+        before, adding = load_transactions(email), [as_shown(entry) for entry in entries]
+        found = find_duplicates(adding, before)
         duplicates = [dict(match, index=i) for i, match in enumerate(found) if match and not rows[i].get('allow_duplicate')]
         if duplicates:
             message = ('This payment looks' if len(duplicates) == 1 else f'{len(duplicates)} payments look') + ' already added. Nothing is saved yet.'
@@ -911,7 +932,7 @@ def save_entries(rows):
     remembered = {entry['name']: entry['payee_type'] for row, entry in zip(rows, entries) if row.get('remember')}
     if remembered and not remember_categories(email, remembered):
         message += ' The category could not be remembered.'
-    return jsonify({'success': True, 'saved_count': saved, 'message': message})
+    return jsonify({'success': True, 'saved_count': saved, 'message': message, 'alerts': check_alerts(email, before + adding)})
 
 
 def as_shown(entry):
@@ -1008,12 +1029,15 @@ def dashboard_data():
         return jsonify({'success': False, 'message': 'Database not available.'})
     try:
         transactions = load_transactions(session['user_email'])
+        settings = load_settings(session['user_email'])
         data = ledger.summarise(transactions)
-        data['plan'] = planner.make_plan(transactions, load_settings(session['user_email']))
+        data['plan'] = planner.make_plan(transactions, settings)
+        # They are looking at the app already, so a new alert only goes in the list
+        check_alerts(session['user_email'], transactions, settings, send=False)
         return jsonify({'success': True, 'data': data})
     except Exception as e:
         print(f"Dashboard failed: {type(e).__name__}")
-        return jsonify({'success': False, 'message': 'Could not load your passbook. Please try again.'})
+        return jsonify({'success': False, 'message': 'Could not load your entries. Please try again.'})
 
 
 @app.route('/api/plan')
@@ -1068,7 +1092,8 @@ def set_monthly_money():
     except Exception as e:
         print(f"Saving the monthly amount failed: {type(e).__name__}")
         return jsonify({'success': False, 'message': 'Could not save that. Please try again.'})
-    return jsonify({'success': True, 'message': 'Amount saved.' if amount else 'Using the money that came in this month.'})
+    return jsonify({'success': True, 'message': 'Amount saved.' if amount else 'Amount removed.',
+                    'alerts': check_alerts(session['user_email'])})
 
 
 @app.route('/api/transactions')
@@ -1147,6 +1172,7 @@ def delete_all_entries():
                 doc.reference.delete()
                 deleted += 1
         user_settings_collection.document(email).delete()
+        notifications_collection.document(email).set({'items': [], 'sent': []}, merge=True)
         return jsonify({'success': True, 'message': f'{deleted} entries deleted.'})
     except Exception as e:
         print(f"Deleting entries failed: {type(e).__name__}")
@@ -1186,7 +1212,7 @@ def manage_transaction(transaction_id):
             message = f"Entry updated, and {changed} other{'' if changed == 1 else 's'} with the same name."
         if data.get('remember') and not remember_categories(session['user_email'], {entry['name']: entry['payee_type']}):
             message += ' The category could not be remembered.'
-        return jsonify({'success': True, 'message': message})
+        return jsonify({'success': True, 'message': message, 'alerts': check_alerts(session['user_email'])})
     except ValueError as e:
         return jsonify({'success': False, 'message': str(e)})
     except Exception as e:
@@ -1977,7 +2003,7 @@ def update_savings_goal():
             'updated_at': datetime.now()
         }, merge=True)
         
-        return jsonify({'success': True, 'message': 'Savings goal saved.'})
+        return jsonify({'success': True, 'message': 'Savings goal saved.', 'alerts': check_alerts(user_email)})
     except Exception as e:
         return jsonify({'success': False, 'message': str(e)})
 
@@ -1993,10 +2019,12 @@ def add_spending_alert():
         limit = float(data.get('limit') or 0)
         if not 0 < limit < 1e9:
             return jsonify({'success': False, 'message': 'Enter a limit above zero.'})
+        if data.get('type', 'monthly') not in notifications.PERIODS or data.get('category', 'all') not in ('all', *ledger.CATEGORIES):
+            return jsonify({'success': False, 'message': 'Choose a period and a category.'})
 
         alert = {
             'id': secrets.token_hex(8),
-            'name': data.get('name', 'Alert'),
+            'name': str(data.get('name') or 'Limit').strip()[:60],
             'type': data.get('type', 'monthly'),  # daily, weekly, monthly
             'limit': limit,
             'category': data.get('category', 'all'),  # all or specific category
@@ -2023,7 +2051,7 @@ def add_spending_alert():
             'updated_at': datetime.now()
         }, merge=True)
         
-        return jsonify({'success': True, 'message': 'Limit added.', 'alert': alert})
+        return jsonify({'success': True, 'message': 'Limit added.', 'alerts': check_alerts(user_email)})
     except Exception as e:
         return jsonify({'success': False, 'message': str(e)})
 
@@ -2090,9 +2118,166 @@ def toggle_spending_alert(alert_id):
             'updated_at': datetime.now()
         })
         
-        return jsonify({'success': True, 'message': 'Limit updated.'})
+        return jsonify({'success': True, 'message': 'Limit updated.', 'alerts': check_alerts(user_email)})
     except Exception as e:
         return jsonify({'success': False, 'message': str(e)})
+
+
+# ═════════════════════════════ NOTIFICATIONS ══════════════════════════════════
+
+MAX_DEVICES = 8
+
+
+def check_alerts(email, transactions=None, settings=None, send=True):
+    """
+    Work out which alerts are new, store them and send them. Returns the new ones for the page to show.
+    A problem here must never make saving an entry look failed, so it only returns an empty list.
+    """
+    try:
+        settings = load_settings(email) if settings is None else settings
+        alerts = notifications.find_alerts(load_transactions(email) if transactions is None else transactions, settings)
+        if not alerts:
+            return []
+        reference = notifications_collection.document(email)
+        doc = reference.get()
+        saved = doc.to_dict() if doc.exists else {}
+        new, stored = notifications.add_new(alerts, saved)
+        if not new:
+            return []
+        reference.set(stored, merge=True)
+        if send and not is_demo():
+            # Sending can take seconds, so the page does not wait for it
+            use_email = notifications.preferences(settings)['email'] and email_ready()
+            threading.Thread(target=deliver_alerts, args=(real_db, email, new, saved.get('devices') or [], use_email), daemon=True).start()
+        return new
+    except Exception as e:
+        print(f"Checking alerts failed: {type(e).__name__}")
+        return []
+
+
+def deliver_alerts(store, email, alerts, devices, use_email):
+    """Runs in the background, where there is no session. Returns how many devices and emails worked."""
+    reached, gone = 0, []
+    for device in devices:
+        results = [push.send(device, alert) for alert in alerts]
+        reached += 'sent' in results
+        if 'gone' in results:
+            gone.append(device['endpoint'])
+    if gone:
+        try:
+            reference = store.collection('notifications').document(email)
+            kept = [d for d in (reference.get().to_dict() or {}).get('devices') or [] if d['endpoint'] not in gone]
+            reference.set({'devices': kept}, merge=True)
+        except Exception as e:
+            print(f"Removing an old device failed: {type(e).__name__}")
+    mailed = False
+    if use_email:
+        subject = alerts[0]['title'] if len(alerts) == 1 else f'{len(alerts)} alerts about your spending'
+        body = '\n\n'.join(f"{alert['title']}\n{alert['text']}" for alert in alerts)
+        mailed = deliver_email(email, f'FinAnalyzer: {subject}',
+                               f'{body}\n\nThis is based on the entries you added. You can turn these emails off in Settings.')
+    return reached, mailed
+
+
+@app.route('/api/notifications', methods=['GET'])
+@login_required
+def list_notifications():
+    if not db:
+        return jsonify({'success': False, 'message': 'Database not available.'})
+    try:
+        doc = notifications_collection.document(session['user_email']).get()
+        saved = doc.to_dict() if doc.exists else {}
+        return jsonify({
+            'success': True, 'items': saved.get('items') or [], 'unread': sum(not i['read'] for i in saved.get('items') or []),
+            'devices': len(saved.get('devices') or []), 'push_key': None if is_demo() else push.public_key(),
+            'email_ready': email_ready() and not is_demo(),
+        })
+    except Exception as e:
+        print(f"Loading notifications failed: {type(e).__name__}")
+        return jsonify({'success': False, 'message': 'Could not load your notifications.'})
+
+
+@app.route('/api/notifications/read', methods=['POST'])
+@login_required
+def mark_notifications_read():
+    try:
+        reference = notifications_collection.document(session['user_email'])
+        doc = reference.get()
+        items = (doc.to_dict() if doc.exists else {}).get('items') or []
+        if any(not item['read'] for item in items):
+            reference.set({'items': [dict(item, read=True) for item in items]}, merge=True)
+        return jsonify({'success': True})
+    except Exception as e:
+        print(f"Marking notifications failed: {type(e).__name__}")
+        return jsonify({'success': False, 'message': 'Could not update your notifications.'})
+
+
+@app.route('/api/user-settings/notify', methods=['PUT'])
+@login_required
+def set_notification_choices():
+    data = request.get_json(silent=True) or {}
+    chosen = {key: bool(data[key]) for key in notifications.DEFAULTS if key in data}
+    if chosen.get('email') and (is_demo() or not email_ready()):
+        return jsonify({'success': False, 'message': 'The demo cannot send email.' if is_demo() else 'Email is not set up on this server yet.'})
+    if not db:
+        return jsonify({'success': False, 'message': 'Database not available.'})
+    try:
+        user_settings_collection.document(session['user_email']).set({'notify': chosen}, merge=True)
+    except Exception as e:
+        print(f"Saving notification choices failed: {type(e).__name__}")
+        return jsonify({'success': False, 'message': 'Could not save that. Please try again.'})
+    return jsonify({'success': True, 'message': 'Saved.', 'alerts': check_alerts(session['user_email'])})
+
+
+@app.route('/api/notifications/devices', methods=['POST', 'DELETE'])
+@login_required
+def change_device():
+    """Start or stop sending notifications to one browser."""
+    if is_demo():
+        return jsonify({'success': False, 'message': 'Create an account to get notifications on your device.'})
+    if not db:
+        return jsonify({'success': False, 'message': 'Database not available.'})
+    data = request.get_json(silent=True) or {}
+    device = push.clean_device(data)
+    if request.method == 'POST' and not device:
+        return jsonify({'success': False, 'message': 'This browser cannot receive notifications.'})
+    try:
+        reference = notifications_collection.document(session['user_email'])
+        doc = reference.get()
+        devices = [d for d in (doc.to_dict() if doc.exists else {}).get('devices') or [] if d['endpoint'] != data.get('endpoint')]
+        if request.method == 'POST':
+            devices.append(device)
+        reference.set({'devices': devices[-MAX_DEVICES:]}, merge=True)
+    except Exception as e:
+        print(f"Saving a device failed: {type(e).__name__}")
+        return jsonify({'success': False, 'message': 'Could not save this device. Please try again.'})
+    return jsonify({'success': True, 'message': 'Notifications are on for this device.' if request.method == 'POST' else 'Notifications are off for this device.'})
+
+
+@app.route('/api/notifications/test', methods=['POST'])
+@login_required
+def send_test_notification():
+    if is_demo():
+        return jsonify({'success': False, 'message': 'The demo cannot send notifications outside the app.'})
+    if time.time() - session.get('tested_at', 0) < 20:
+        return jsonify({'success': False, 'message': 'Please wait a few seconds before the next test.'})
+    email = session['user_email']
+    try:
+        doc = notifications_collection.document(email).get()
+        devices = (doc.to_dict() if doc.exists else {}).get('devices') or []
+        use_email = notifications.preferences(load_settings(email))['email'] and email_ready()
+    except Exception as e:
+        print(f"Test notification failed: {type(e).__name__}")
+        return jsonify({'success': False, 'message': 'Could not send a test. Please try again.'})
+    if not devices and not use_email:
+        return jsonify({'success': False, 'message': 'Turn on this device or email first.'})
+    session['tested_at'] = time.time()
+    alert = {'key': 'test', 'title': 'Notifications are working', 'text': 'You will hear from FinAnalyzer when you spend too much.', 'url': '/settings#notifications'}
+    reached, mailed = deliver_alerts(real_db, email, [alert], devices, use_email)
+    parts = [f"{reached} device{'' if reached == 1 else 's'}"] * bool(reached) + ['your email'] * mailed
+    if not parts:
+        return jsonify({'success': False, 'message': 'The test could not be delivered. Turn the device off and on, then try again.'})
+    return jsonify({'success': True, 'message': f"Test sent to {' and '.join(parts)}."})
 
 
 @app.route('/api/dashboard-alerts', methods=['GET'])

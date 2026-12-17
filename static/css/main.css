@@ -95,6 +95,8 @@ button { cursor: pointer; }
 .cover-foot { padding: 1rem 1.25rem 0 0; display: grid; gap: .15rem; }
 .cover-foot :is(a, button) { display: flex; gap: .75rem; align-items: center; background: none; border: 0; color: var(--cover-ink); text-decoration: none; padding: .45rem .9rem; border-radius: .5rem; text-align: left; width: 100%; }
 .cover-foot :is(a, button):hover { background: rgb(255 255 255 / .09); }
+.count { background: var(--foil); color: var(--cover-deep); font: 700 .8rem/1.4rem inherit; font-style: normal; min-width: 1.4rem; padding: 0 .35rem; border-radius: .7rem; text-align: center; }
+.count[hidden] { display: none; }
 .cover-foot .who { padding: .5rem .9rem; color: var(--cover-soft); font-size: .9rem; overflow: hidden; text-overflow: ellipsis; }
 
 .page { padding: 2rem clamp(1rem, 3vw, 2.75rem) 4rem; max-width: 84rem; width: 100%; min-width: 0; }
@@ -143,6 +145,9 @@ input:not([type=checkbox], [type=radio], [type=file]), select, textarea { width:
 .form { display: grid; gap: 1rem; }
 .form > .btn { justify-self: start; }
 .form-grid { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--min, 11rem)), 1fr)); }
+fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: .6rem; min-width: 0; }
+legend { font-weight: 700; margin-bottom: .5rem; }
+.check small { display: inline; }
 .check { display: flex; gap: .6rem; align-items: flex-start; }
 .check input { margin-top: .2rem; }
 .password { position: relative; }

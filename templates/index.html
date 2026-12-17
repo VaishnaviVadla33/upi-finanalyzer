@@ -1,19 +1,19 @@
 {% extends "simple_base.html" %}
-{% block title %}FinAnalyzer - Digital UPI passbook{% endblock %}
-{% block top %}<a class="btn" href="{{ '/dashboard' if user_email else '/auth' }}">{{ 'Open my passbook' if user_email else 'Sign in' }}</a>{% endblock %}
+{% block title %}FinAnalyzer - Spending tracker for PhonePe{% endblock %}
+{% block top %}<a class="btn" href="{{ '/dashboard' if user_email else '/auth' }}">{{ 'Open my account' if user_email else 'Sign in' }}</a>{% endblock %}
 
 {% block content %}
 <div class="opening">
     <div class="opening-cover">
-        <h1>Your UPI payments, printed in one passbook</h1>
-        <p>Add payment screenshots. FinAnalyzer reads them, keeps your balance and shows where the money goes.</p>
-        <div class="row"><a class="btn main" href="/demo">Look around the demo</a><a class="btn" href="/auth?tab=signup">Create your passbook</a></div>
+        <h1>See where your PhonePe money goes</h1>
+        <p>Add payment screenshots. FinAnalyzer reads them, finds your bills and tells you when you spend too much.</p>
+        <div class="row"><a class="btn main" href="/demo">Look around the demo</a><a class="btn" href="/auth?tab=signup">Create an account</a></div>
         <p class="small">The demo has made-up payments and needs no sign-up.</p>
     </div>
     <div class="opening-page">
         <table class="ledger printing">
             <caption>Example entries</caption>
-            <thead><tr><th>Date</th><th>Particulars</th><th class="amount">Money out</th><th class="amount">Money in</th></tr></thead>
+            <thead><tr><th>Date</th><th>Name</th><th class="amount">Money out</th><th class="amount">Money in</th></tr></thead>
             <tbody>
             {% for date, name, category, out, in in [
                 ('1 Dec', 'Brightwave Internship', 'Other', '', '₹18,000'),
@@ -32,9 +32,9 @@
 <section>
     <h2>How it works</h2>
     <ol class="steps">
-        <li><h3>Choose screenshots</h3><p>Pick up to 10 payment receipts at once, or type a payment in.</p></li>
+        <li><h3>Choose screenshots</h3><p>Pick up to 10 PhonePe receipts at once, or type a payment in.</p></li>
         <li><h3>Check what was read</h3><p>Anything that could not be read is left blank and highlighted for you.</p></li>
-        <li><h3>Print your passbook</h3><p>Each payment becomes a line with a running balance.</p></li>
+        <li><h3>See where it goes</h3><p>Get your totals, upcoming bills, limits and notifications.</p></li>
     </ol>
 </section>
 

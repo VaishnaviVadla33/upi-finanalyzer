@@ -3,7 +3,7 @@
 
 {% block content %}
 <header class="page-head">
-    <div><h1>Add receipts</h1><p>Choose payment screenshots. Check what was read, then print them in your passbook.</p></div>
+    <div><h1>Add receipts</h1><p>Choose PhonePe payment screenshots. Check what was read, then save.</p></div>
 </header>
 
 <div class="stack">
@@ -38,13 +38,13 @@
         <div class="sheet-head"><div><h2 id="reviewTitle">Check the details</h2><p class="soft" id="status" role="status"></p></div></div>
         <div id="receipts"></div>
         <div class="dialog-foot"><button class="btn" type="button" id="clear">Clear all</button>
-            <button class="btn main" type="button" id="save">Save to passbook</button></div>
+            <button class="btn main" type="button" id="save">Save entries</button></div>
     </section>
 
     <section class="sheet passbook" id="printed" hidden>
-        <div class="passbook-top"><h2>Printed in your passbook</h2><span class="stamp">SAVED</span></div>
+        <div class="passbook-top"><h2>Saved entries</h2><span class="stamp">SAVED</span></div>
         <table class="ledger" id="printedLedger"></table>
-        <div class="passbook-foot"><a class="btn small" href="/dashboard">Open your passbook</a></div>
+        <div class="passbook-foot"><a class="btn small" href="/dashboard">Go to Home</a></div>
     </section>
 </div>
 {% endblock %}
@@ -54,7 +54,7 @@
 const cloudAvailable = {{ cloud_available|tojson }};
 const methodHelp = {
     auto: 'Starts fast and uses a stronger method only when something is missing.',
-    layout: 'About 2 seconds. Best for clear PhonePe screenshots.',
+    layout: 'About 2 seconds. Best for clear screenshots.',
     neural: 'About 5 seconds. Better with blurry images. May join words in names.',
     both: 'Up to 8 seconds. Leaves a field blank if the two methods disagree.',
     gemini: 'Best chance with new layouts. The image leaves this computer.',
@@ -127,7 +127,7 @@ async function readNext() {
 }
 
 // ── Categories that remember, and repeated payments ──
-// One request covers the whole list, so the server looks through the passbook only once
+// One request covers the whole list, so the server loads the saved entries only once
 async function checkEntries() {
     const list = receipts.filter(r => r.state === 'ready' && r.data.name);
     if (!list.length) return;
@@ -153,7 +153,7 @@ function drawHints(receipt) {
         : select.value !== receipt.suggested ? '' : html`<small>${REASONS[receipt.reason]}</small>`);
     fill(holder.querySelector('[data-duplicate]'), !d ? '' : receipt.allowed ? html`<p class="message">This will be added as a separate payment.</p>`
         : html`<div class="message bad"><b>${d.certainty === 'same' ? 'You already added this payment.' : 'Is this the same payment?'}</b>
-            <p>${d.in_list ? 'Higher up in this list' : 'In your passbook'}: ${d.name}, ${money(d.amount)} on ${dayName(d.date)}, ${clock(d.time)}.</p>
+            <p>${d.in_list ? 'Higher up in this list' : 'Already saved'}: ${d.name}, ${money(d.amount)} on ${dayName(d.date)}, ${clock(d.time)}.</p>
             <div class="row"><button class="btn small" type="button" data-remove>Leave it out</button><button class="btn small" type="button" data-allow>Add it anyway</button></div></div>`);
 }
 

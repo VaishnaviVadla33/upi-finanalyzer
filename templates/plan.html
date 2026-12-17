@@ -2,7 +2,7 @@
 {% block title %}Plan - FinAnalyzer{% endblock %}
 
 {% block content %}
-<header class="page-head"><div><h1>Plan</h1><p>What is safe to spend today, and which bills are coming.</p></div></header>
+<header class="page-head"><div><h1>Plan</h1><p>What you can spend today, and which bills are coming.</p></div></header>
 
 <div class="cols wide-left" id="plan" hidden>
     <section class="sheet" aria-labelledby="billsTitle">
@@ -11,13 +11,13 @@
         <div id="hidden"></div>
     </section>
     <div class="stack">
-        <section class="sheet"><h2>Safe to spend today</h2><div id="safe"></div></section>
+        <section class="sheet"><h2 id="safeTitle">Safe to spend today</h2><div id="safe"></div></section>
         <section class="sheet"><h2>By the end of the month</h2><div id="forecast"></div></section>
         <section class="sheet">
             <h2>Money for the month</h2><br>
             <form class="form" id="moneyForm">
                 <div class="field"><label for="amount">Your own amount (₹, optional)</label><input id="amount" type="number" min="1" step="1" inputmode="numeric">
-                    <small>Leave it empty to use the money that came in this month. Fill it in if you are paid at the end of the month, or only add payments you make.</small></div>
+                    <small id="moneyHelp">Salary, pocket money or any amount you choose. Leave it empty to compare with the money that came in, or with your usual month if you only add payments you make.</small></div>
                 <button class="btn">Save amount</button>
             </form>
         </section>
@@ -39,7 +39,7 @@ function dueText(bill, today) {
 }
 
 function drawBills(plan) {
-    byId('billsNote').textContent = plan.bills.length ? `About ${money(plan.monthly_total)} a month. Found from payments that repeat in your passbook.` : '';
+    byId('billsNote').textContent = plan.bills.length ? `About ${money(plan.monthly_total)} a month. Found from payments that repeat.` : '';
     fill('bills', plan.bills.length ? plan.bills.map(b => html`<li>
         <span class="leaf" aria-hidden="true"><small>${monthName(b.due.slice(0, 7))}</small><b>${Number(b.due.slice(8))}</b></span>
         <div><h3>${b.name}</h3><p>${dueText(b, plan.today)}</p>
@@ -52,24 +52,27 @@ function drawBills(plan) {
 }
 
 function drawSafe({ safe, month_end }) {
-    if (!safe.ready) return fill('safe', html`<p class="soft">No money in has been added for this month. Enter your own amount under “Money for the month” to see this.</p>`);
-    const rows = [[safe.source === 'own' ? 'Your amount for the month' : 'Money in this month', safe.money],
+    const usual = safe.source === 'usual';
+    byId('safeTitle').textContent = usual ? 'Today, to match your usual month' : 'Safe to spend today';
+    if (!safe.ready) return fill('safe', html`<p><b>How much do you have for this month?</b></p>
+        <p class="soft">Payment screenshots do not show this. Enter any amount under “Money for the month”, or keep adding payments: after one whole month, today is compared with what you usually spend.</p>`);
+    const rows = [[{ own: 'Your amount for the month', income: 'Money in this month', usual: 'What you usually spend in a month' }[safe.source], safe.money],
         ['Already spent', -safe.spent], [`Bills still to pay (${safe.bill_count})`, -safe.bills], ['Savings goal', -safe.goal]];
     fill('safe', html`<p class="balance ${safe.left < 0 || safe.short ? 'out' : ''}">${money(safe.short ? 0 : safe.left)}</p>
-        <p>${safe.short ? html`<b class="out">You are ${money(safe.short)} over this month’s plan.</b>`
+        <p>${safe.short ? html`<b class="out">You are ${money(safe.short)} over ${usual ? 'your usual month' : 'this month’s plan'}.</b>`
             : safe.left < 0 ? html`Today’s share was ${money(safe.share)} and you have spent ${money(safe.spent_today)}. From tomorrow it is ${money(safe.tomorrow)} a day.`
             : safe.spent_today ? html`left from today’s ${money(safe.share)}, after spending ${money(safe.spent_today)}.`
             : html`a day until ${dayName(month_end)}.`}</p>
         <dl class="facts" style="margin-top:.8rem">${rows.filter(r => r[1] || r === rows[0]).map(([label, value]) => html`<div><dt>${label}</dt><dd>${money(value)}</dd></div>`)}
             <div><dt><b>Left for ${plural(safe.days_left, 'day')}</b></dt><dd>${money(safe.pool)}</dd></div></dl>
-        <p class="soft small" style="margin-top:.6rem">This uses only the entries you added. It is not your bank balance.</p>`);
+        <p class="soft small" style="margin-top:.6rem">${usual ? 'Your income is not known, so this only compares you with your own past months. Enter an amount below for a real plan.' : 'This uses only the entries you added. It is not your bank balance.'}</p>`);
 }
 
-function drawForecast({ forecast: f, month_end }) {
-    if (!f) return fill('forecast', html`<p class="soft">A forecast shows once you have two weeks of entries and money for the month.</p>`);
-    const short = f.goal - f.keep;
+function drawForecast({ forecast: f, month_end, safe }) {
+    if (!f) return fill('forecast', html`<p class="soft">A forecast shows once you have two weeks of entries, and either an amount for the month or one whole past month.</p>`);
+    const short = f.goal - f.keep, usual = safe.source === 'usual';
     fill('forecast', html`<p>At your usual ${money(f.pace)} a day plus bills, you will have spent about <b class="num">${money(f.spend)}</b> by ${dayName(month_end)}.</p>
-        <dl class="facts"><div><dt>${f.keep < 0 ? 'Short by about' : 'Likely to keep'}</dt><dd class="${f.keep < 0 ? 'out' : 'in'}">${money(Math.abs(f.keep))}</dd></div></dl>
+        <dl class="facts"><div><dt>${usual ? (f.keep < 0 ? 'More than your usual month' : 'Less than your usual month') : f.keep < 0 ? 'Short by about' : 'Likely to keep'}</dt><dd class="${f.keep < 0 ? 'out' : 'in'}">${money(Math.abs(f.keep))}</dd></div></dl>
         ${f.goal ? html`<p class="soft">${short > 0 ? `That is ${money(short)} less than your goal of ${money(f.goal)}.` : `That reaches your goal of ${money(f.goal)}.`}</p>` : ''}`);
 }
 

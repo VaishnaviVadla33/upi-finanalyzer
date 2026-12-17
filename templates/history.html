@@ -103,7 +103,7 @@ filters.oninput = () => { limit = PAGE; apply(); };
 filters.onsubmit = event => event.preventDefault();
 filters.onreset = () => setTimeout(filters.oninput);
 byId('more').onclick = () => { limit += PAGE; apply(); };
-byId('download').onclick = () => downloadEntries(`passbook-${isoDay(new Date())}.csv`, shown);
+byId('download').onclick = () => downloadEntries(`finanalyzer-${isoDay(new Date())}.csv`, shown);
 load();
 </script>
 {% endblock %}
