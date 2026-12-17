@@ -1,97 +1,35 @@
-# FinAnalyzer - Smart UPI Financial Management Platform
+# FinAnalyzer - Digital UPI Passbook
 
-A comprehensive financial management application that helps users track, analyze, and manage their UPI transactions through intelligent OCR-powered receipt scanning and advanced analytics.
+Turn UPI payment screenshots into a passbook with a running balance, and see where the money goes.
 
 ## Live Demo
 
 Visit the live application: [https://upi-finanalyzer.onrender.com/](https://upi-finanalyzer.onrender.com/)
 
-## Overview
+## Try it without an account
 
-FinAnalyzer is a modern web application built with Flask and Firebase that transforms the way you manage your finances. Simply upload screenshots of your UPI payment receipts, and our intelligent OCR system automatically extracts transaction details, categorizes expenses, and provides actionable insights to help you make better financial decisions.
+Open `/demo`. It fills a passbook with six months of made-up payments and a sample group. Each visitor gets a private
+in-memory copy, so the demo never reads or writes the real database, sends email or uses the Gemini quota.
 
-## Key Features
+## What it does
 
-### Smart OCR Scanning
-- Automatic extraction of transaction details from UPI receipt screenshots
-- Intelligent amount and payee name recognition
-- Support for multiple UPI payment apps (Google Pay, PhonePe, Paytm, etc.)
-- Bulk upload capability for processing up to 10 receipts at once
-- Advanced text preprocessing for improved accuracy
-
-### Comprehensive Dashboard
-- Real-time financial overview with income, expenses, and balance tracking
-- Recent transaction history with quick access
-- Monthly savings goal tracking with progress indicators
-- Spending alerts when budget limits are exceeded
-- Visual representation of financial health
-
-### Advanced Analytics
-- Interactive charts and graphs for spending patterns
-- Category-wise expense breakdown
-- Monthly and yearly spending trends
-- AI-powered savings suggestions based on spending behavior
-- Peak spending time analysis
-- Cash flow analysis with detailed insights
-
-### Group Expense Management
-- Create and manage financial groups for shared expenses
-- Invite members via email or shareable invite codes
-- Role-based access control (Admin, Member, Viewer)
-- Group analytics and spending reports
-- Track individual contributions within groups
-- Archive or transfer group ownership
-
-### User Settings & Alerts
-- Set monthly savings goals with progress tracking
-- Configure spending alerts by category and time period
-- Email notifications for savings reports and budget alerts
-- Customizable alert thresholds
-- Transaction history with edit and delete capabilities
-
-### Security & Authentication
-- Secure Firebase Authentication integration
-- Password reset functionality via email
-- Session management with automatic timeout
-- Environment-based configuration for sensitive data
-- PBKDF2 password hashing
-- Input validation and sanitization
+- **Passbook**: balance, latest entries, this month against last month, savings goal and spending limits
+- **Add receipts**: read up to 10 screenshots at once, check every field, then save. Fields that cannot be read stay blank
+- **Spending**: months, categories, most-paid names and a weekday by time-of-day map
+- **All entries**: search, filter, edit, delete and download as CSV
+- **Groups**: invite by code, approve members, see shared spending and an equal-split view
+- **Settings**: savings goal, daily to yearly limits, name, password, light or dark, delete all entries
 
 ## Technology Stack
 
-### Backend
-- **Framework**: Flask (Python 3.8+)
-- **Database**: Firebase Firestore
-- **Authentication**: Firebase Auth
-- **OCR Engine**: Tesseract OCR with custom preprocessing
-- **Data Processing**: Pandas, NumPy
-- **Email Service**: SMTP with Gmail integration
-
-### Frontend
-- **HTML5** with Jinja2 templating
-- **CSS3** with custom design system
-- **JavaScript** (ES6+) for dynamic interactions
-- **Chart.js** for data visualization
-- **Font Awesome** for icons
+- **Backend**: Flask, Firestore, Firebase Auth (password reset), PBKDF2 password hashing
+- **Receipt reading**: Tesseract, RapidOCR (ONNX) and optional Google Gemini. See "Receipt Reading Methods"
+- **Frontend**: Jinja2, plain CSS and JavaScript. The charts are written in HTML and CSS, without a chart library
 
 ### Deployment
 - **Platform**: Render
 - **Containerization**: Docker
 - **CI/CD**: Automated deployment from GitHub
-
-## Screenshots
-
-### Landing Page
-![Landing Page](https://raw.githubusercontent.com/VaishnaviVadla33/upi-finanalyzer/main/screenshots/landing.png)
-
-### Dashboard
-![Dashboard](https://raw.githubusercontent.com/VaishnaviVadla33/upi-finanalyzer/main/screenshots/dashboard.png)
-
-### OCR Scan
-![OCR Scan](https://raw.githubusercontent.com/VaishnaviVadla33/upi-finanalyzer/main/screenshots/ocr-scan.png)
-
-### Analytics
-![Analytics](https://raw.githubusercontent.com/VaishnaviVadla33/upi-finanalyzer/main/screenshots/analytics.png)
 
 ## Installation & Setup
 
@@ -240,86 +178,18 @@ The application is configured for automatic deployment to Render.
 
 The application will automatically redeploy on every push to the deployment branch.
 
-## Usage Guide
-
-### Getting Started
-
-1. **Sign Up**: Create a new account at `/auth`
-2. **Upload Receipt**: Navigate to "OCR Scan" and upload a UPI payment screenshot
-3. **Review Data**: Check the automatically extracted transaction details
-4. **Save Transaction**: Confirm and save to your transaction history
-5. **View Dashboard**: See your financial overview with real-time updates
-
-### Bulk Upload
-
-1. Go to "OCR Scan" and click "Bulk Upload"
-2. Select up to 10 UPI receipt screenshots
-3. Wait for processing (do not refresh the page)
-4. Review all extracted transactions
-5. Edit any incorrect details
-6. Save all transactions at once
-
-### Setting Up Savings Goals
-
-1. Navigate to "Settings"
-2. Set your monthly savings target
-3. Enable savings goal tracking
-4. View progress on your dashboard
-5. Receive email reports on savings achievement
-
-### Creating Spending Alerts
-
-1. Go to "Settings" > "Spending Alerts"
-2. Click "Add New Alert"
-3. Configure alert name, limit, category, and period
-4. Enable the alert
-5. Receive notifications when limits are exceeded
-
-### Managing Groups
-
-1. Navigate to "Groups"
-2. Click "Create New Group"
-3. Configure group details (name, type, currency)
-4. Invite members via email or share invite code
-5. View group analytics and member contributions
-
 ## Project Structure
 
 ```
-finanalyzer/
-├── app.py                      # Main Flask application
-├── dashboard_helpers.py        # Analytics and utility functions
-├── requirements.txt            # Python dependencies
-├── Dockerfile                  # Docker configuration
-├── docker-compose.yml          # Docker Compose configuration
-├── render.yaml                 # Render deployment configuration
-├── .dockerignore              # Docker ignore rules
-├── .gitignore                 # Git ignore rules
-├── .env                       # Environment variables (not in git)
-├── FIREBASE_CREDENTIALS.json  # Firebase service account (not in git)
-├── DEPLOYMENT.md              # Deployment documentation
-├── README.md                  # This file
-├── templates/                 # HTML templates
-│   ├── base.html             # Base template with navigation
-│   ├── simple_base.html      # Simple base for landing page
-│   ├── index.html            # Landing page
-│   ├── auth.html             # Login/Register page
-│   ├── dashboard.html        # Main dashboard
-│   ├── upload.html           # Single upload page
-│   ├── upload_multiple.html  # Bulk upload page
-│   ├── analytics.html        # Analytics page
-│   ├── history.html          # Transaction history
-│   ├── group.html            # Group management
-│   ├── group_dashboard.html  # Group analytics
-│   ├── settings.html         # User settings
-│   └── reset_password.html   # Password reset page
-├── static/                    # Static assets
-│   ├── css/
-│   │   └── main.css          # Main stylesheet
-│   ├── js/
-│   │   └── main.js           # Main JavaScript
-│   └── favicon.ico           # Application icon
-└── uploads/                   # Uploaded images (not in git)
+app.py               Routes, login, groups and email
+ledger.py            Balances, monthly totals, goals and limits
+demo_store.py        Demo data and the in-memory stand-in for Firestore
+receipt_methods.py   Chooses how a receipt is read
+receipt_ocr.py       Tesseract reader        neural_ocr.py   RapidOCR reader
+gemini_ocr.py        Optional Google Gemini reader
+templates/           base.html (signed in), simple_base.html (public), _parts.html (icons, feature list)
+static/              css/main.css (theme), js/main.js (shared helpers and charts)
+tests/               python -m unittest discover -s tests
 ```
 
 ## API Documentation
@@ -331,6 +201,10 @@ finanalyzer/
 - `POST /api/forgot-password` - Request password reset
 - `POST /reset-password` - Reset password with token
 - `GET /logout` - User logout
+- `GET /demo` - Open the demo passbook
+- `PUT /api/account` - Change name
+- `PUT /api/account/password` - Change password
+- `DELETE /api/account/entries` - Delete all entries, the goal and limits
 
 ### Transaction Endpoints
 
@@ -344,8 +218,6 @@ finanalyzer/
 ### Dashboard Endpoints
 
 - `GET /api/dashboard-data` - Get dashboard summary
-- `GET /api/analytics-data` - Get detailed analytics
-- `GET /api/spending-categories` - Get category breakdown
 - `GET /api/dashboard-alerts` - Get active alerts and savings progress
 
 ### Group Endpoints
@@ -356,6 +228,7 @@ finanalyzer/
 - `PUT /api/group/<id>/settings` - Update group settings
 - `POST /api/join-group` - Join group with invite code
 - `POST /api/group/<id>/leave` - Leave group
+- `POST /api/group/<id>/member/<email>/approve` - Approve someone who asked to join
 - `DELETE /api/group/<id>/member/<email>` - Remove member
 - `GET /api/group-analytics/<id>` - Get group analytics
 

@@ -1,521 +1,217 @@
-// Main JavaScript for FinAnalyzer
+/* Shared helpers. Use html`...` for markup: it escapes every value you put in. */
 
-// Smooth scrolling for anchor links
-document.addEventListener('DOMContentLoaded', function() {
-    // Enhanced navbar scroll effect
-    const navbar = document.querySelector('.navbar');
-    
-    window.addEventListener('scroll', () => {
-        const currentScrollY = window.scrollY;
-        
-        if (currentScrollY > 100) {
-            navbar.classList.add('scrolled');
-        } else {
-            navbar.classList.remove('scrolled');
+class Markup {
+    constructor(text) { this.text = text; }
+}
+const toMarkup = value => {
+    if (value instanceof Markup) return value.text;
+    if (Array.isArray(value)) return value.map(toMarkup).join('');
+    if (value === false) return '';
+    return String(value ?? '').replace(/[&<>"'`]/g, c => `&#${c.charCodeAt(0)};`);
+};
+const html = (parts, ...values) => new Markup(parts.reduce((all, part, i) => all + toMarkup(values[i - 1]) + part));
+const icon = name => new Markup(`<svg class="icon" aria-hidden="true"><use href="#i-${name}"/></svg>`);
+
+const byId = id => document.getElementById(id);
+const fill = (target, markup) => { (typeof target === 'string' ? byId(target) : target).innerHTML = toMarkup(markup); };
+
+// ── Numbers and dates ───────────────────────────────────────────────────────
+const money = value => {
+    const amount = Math.abs(Number(value) || 0);
+    const digits = Number.isInteger(amount) ? 0 : 2;
+    return (value < 0 ? '−₹' : '₹') + amount.toLocaleString('en-IN', { minimumFractionDigits: digits, maximumFractionDigits: 2 });
+};
+// The dot-matrix font leaves a wide gap after commas, so large figures close it
+const printed = value => html`${money(value).split(',').map((part, i) => html`${i ? new Markup('<span class="comma">,</span>') : ''}${part}`)}`;
+const monthName = (key, long = false) => new Date(`${key}-01T00:00`).toLocaleDateString('en-IN', long ? { month: 'long', year: 'numeric' } : { month: 'short' });
+const dayName = date => date ? new Date(`${date}T00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : 'No date';
+const clock = time => {
+    const [h, m] = (time || '').split(':');
+    return m === undefined ? '' : `${h % 12 || 12}:${m} ${h >= 12 ? 'pm' : 'am'}`;
+};
+const isoDay = date => [date.getFullYear(), date.getMonth() + 1, date.getDate()].map(n => String(n).padStart(2, '0')).join('-');
+const plural = (count, word, many = `${word}s`) => `${count.toLocaleString('en-IN')} ${count === 1 ? word : many}`;
+const categoryLabel = name => ({ Food: 'Food and groceries', Utilities: 'Bills and recharges' }[name] || name);
+const isOut = entry => entry.payment_type === 'debit';
+const sum = (rows, pick = row => row.amount) => rows.reduce((total, row) => total + pick(row), 0);
+const option = (value, label, selected) => html`<option value="${value}" ${value === selected ? new Markup('selected') : ''}>${label}</option>`;
+const categoryOptions = selected => CATEGORIES.map(name => option(name, categoryLabel(name), selected));
+
+function totalBy(rows, key) {
+    const totals = new Map();
+    rows.forEach(row => totals.set(key(row), (totals.get(key(row)) || 0) + row.amount));
+    return [...totals].sort((a, b) => b[1] - a[1]);
+}
+
+// ── Talking to the server ───────────────────────────────────────────────────
+async function api(url, method = 'GET', body) {
+    try {
+        const isForm = body instanceof FormData;
+        const response = await fetch(url, {
+            method,
+            headers: body && !isForm ? { 'Content-Type': 'application/json' } : {},
+            body: isForm ? body : body && JSON.stringify(body),
+        });
+        if (response.redirected && response.url.includes('/auth')) {
+            location.href = '/auth';
+            return { success: false, message: 'Please sign in again.' };
         }
-    });
-
-    // Smooth scrolling with enhanced animation
-    document.querySelectorAll('a[href^="#"]').forEach(anchor => {
-        anchor.addEventListener('click', function (e) {
-            e.preventDefault();
-            const target = document.querySelector(this.getAttribute('href'));
-            if (target) {
-                target.scrollIntoView({
-                    behavior: 'smooth',
-                    block: 'start'
-                });
-                
-                // Add bounce effect to target
-                target.style.animation = 'targetBounce 0.6s ease-out';
-                setTimeout(() => {
-                    target.style.animation = '';
-                }, 600);
-            }
-        });
-    });
-
-    // Enhanced scroll animations with Intersection Observer
-    const observerOptions = {
-        threshold: 0.1,
-        rootMargin: '0px 0px -50px 0px'
-    };
-
-    const observer = new IntersectionObserver((entries) => {
-        entries.forEach(entry => {
-            if (entry.isIntersecting) {
-                entry.target.style.opacity = '1';
-                entry.target.style.transform = 'translateY(0)';
-                entry.target.classList.add('animate-in');
-            }
-        });
-    }, observerOptions);
-
-    // Observe feature cards with staggered animation
-    document.querySelectorAll('.feature-card').forEach((card, index) => {
-        card.style.opacity = '0';
-        card.style.transform = 'translateY(50px)';
-        card.style.transition = `opacity 0.8s ease ${index * 0.1}s, transform 0.8s ease ${index * 0.1}s`;
-        observer.observe(card);
-    });
-
-    // Enhanced dashboard preview animation
-    const dashboardPreview = document.querySelector('.dashboard-preview');
-    if (dashboardPreview) {
-        const previewObserver = new IntersectionObserver((entries) => {
-            entries.forEach(entry => {
-                if (entry.isIntersecting) {
-                    // Animate chart bars with staggered effect
-                    const bars = entry.target.querySelectorAll('.bar');
-                    bars.forEach((bar, index) => {
-                        setTimeout(() => {
-                            bar.style.animation = `growUp 1.5s cubic-bezier(0.68, -0.55, 0.265, 1.55) forwards`;
-                        }, index * 150);
-                    });
-                    
-                    // Animate stats
-                    const stats = entry.target.querySelectorAll('.preview-stat');
-                    stats.forEach((stat, index) => {
-                        setTimeout(() => {
-                            stat.style.animation = `slideInRight 0.8s ease forwards`;
-                        }, index * 100);
-                    });
-                }
-            });
-        }, { threshold: 0.3 });
-        
-        previewObserver.observe(dashboardPreview);
+        if (response.status === 413) return { success: false, message: 'That image is too large. Please use one under 12 MB.' };
+        return await response.json();
+    } catch {
+        return { success: false, message: 'Could not reach the server. Check your connection and try again.' };
     }
+}
 
-    // Enhanced button interactions
-    document.querySelectorAll('.btn').forEach(btn => {
-        // Ripple effect
-        btn.addEventListener('click', function(e) {
-            const ripple = document.createElement('span');
-            const rect = this.getBoundingClientRect();
-            const size = Math.max(rect.width, rect.height);
-            const x = e.clientX - rect.left - size / 2;
-            const y = e.clientY - rect.top - size / 2;
-            
-            ripple.style.cssText = `
-                position: absolute;
-                width: ${size}px;
-                height: ${size}px;
-                left: ${x}px;
-                top: ${y}px;
-                background: rgba(255, 255, 255, 0.3);
-                border-radius: 50%;
-                transform: scale(0);
-                animation: ripple 0.6s ease-out;
-                pointer-events: none;
-            `;
-            
-            this.appendChild(ripple);
-            
-            setTimeout(() => {
-                ripple.remove();
-            }, 600);
-            
-            // Loading state for auth buttons
-            if (this.href && this.href.includes('/auth')) {
-                this.style.opacity = '0.8';
-                this.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Loading...';
-            }
-        });
-        
-        // Hover effects
-        btn.addEventListener('mouseenter', function() {
-            this.style.transform = 'translateY(-2px) scale(1.02)';
-        });
-        
-        btn.addEventListener('mouseleave', function() {
-            this.style.transform = '';
-        });
+// Makes a change, shows the result and stops the button being pressed twice
+async function send(button, url, method, body) {
+    if (button) button.disabled = true;
+    const result = await api(url, method, body);
+    if (button) button.disabled = false;
+    toast(result.message || (result.success ? 'Saved.' : 'Something went wrong.'), !result.success);
+    return result;
+}
+
+function toast(message, bad = false) {
+    const item = document.createElement('div');
+    item.className = bad ? 'toast bad' : 'toast';
+    item.textContent = message;
+    byId('toasts').append(item);
+    setTimeout(() => item.remove(), bad ? 7000 : 4000);
+}
+
+// ── Dialogs ─────────────────────────────────────────────────────────────────
+function openDialog(title, content, wide = false) {
+    const dialog = document.createElement('dialog');
+    if (wide) dialog.className = 'wide';
+    dialog.setAttribute('aria-label', title);
+    fill(dialog, html`<div class="dialog-head"><h2>${title}</h2>
+        <button class="icon-btn" type="button" data-close aria-label="Close">${icon('close')}</button></div>${content}`);
+    dialog.addEventListener('click', event => {
+        // Links inside can point at this same page, so close for those too
+        if (event.target === dialog || event.target.closest('[data-close], a')) dialog.close();
     });
+    dialog.addEventListener('close', () => dialog.remove());
+    document.body.append(dialog);
+    dialog.showModal();
+    return dialog;
+}
 
-    // Parallax effect for hero section
-    const hero = document.querySelector('.hero');
-    if (hero) {
-        window.addEventListener('scroll', () => {
-            const scrolled = window.pageYOffset;
-            const rate = scrolled * -0.5;
-            hero.style.transform = `translateY(${rate}px)`;
-        });
-    }
-
-    // Typing animation for hero title (disabled to prevent HTML showing)
-    const heroTitle = document.querySelector('.hero-title');
-    if (heroTitle) {
-        // Just ensure the title is visible, no typing animation
-        heroTitle.style.opacity = '1';
-    }
-
-    // Counter animation for stats
-    const animateCounter = (element, target, duration = 2000) => {
-        let start = 0;
-        const increment = target / (duration / 16);
-        
-        const timer = setInterval(() => {
-            start += increment;
-            if (start >= target) {
-                element.textContent = target.toLocaleString();
-                clearInterval(timer);
-            } else {
-                element.textContent = Math.floor(start).toLocaleString();
-            }
-        }, 16);
-    };
-
-    // Animate stats when they come into view
-    const statsObserver = new IntersectionObserver((entries) => {
-        entries.forEach(entry => {
-            if (entry.isIntersecting) {
-                const statNumber = entry.target.querySelector('.stat-number');
-                if (statNumber && !statNumber.classList.contains('animated')) {
-                    statNumber.classList.add('animated');
-                    const text = statNumber.textContent;
-                    const number = parseInt(text.replace(/[^\d]/g, ''));
-                    if (number) {
-                        statNumber.textContent = '0';
-                        setTimeout(() => {
-                            animateCounter(statNumber, number);
-                        }, 500);
-                    }
-                }
-            }
-        });
-    }, { threshold: 0.5 });
-
-    document.querySelectorAll('.stat').forEach(stat => {
-        statsObserver.observe(stat);
-    });
-
-    // Mouse trail effect
-    let mouseTrail = [];
-    const maxTrailLength = 20;
-
-    document.addEventListener('mousemove', (e) => {
-        mouseTrail.push({ x: e.clientX, y: e.clientY, time: Date.now() });
-        
-        if (mouseTrail.length > maxTrailLength) {
-            mouseTrail.shift();
-        }
-        
-        // Create trail particles
-        if (Math.random() < 0.1) {
-            createTrailParticle(e.clientX, e.clientY);
-        }
-    });
-
-    function createTrailParticle(x, y) {
-        const particle = document.createElement('div');
-        particle.style.cssText = `
-            position: fixed;
-            width: 4px;
-            height: 4px;
-            background: var(--primary);
-            border-radius: 50%;
-            pointer-events: none;
-            z-index: 9999;
-            left: ${x}px;
-            top: ${y}px;
-            animation: particleFade 1s ease-out forwards;
-        `;
-        
-        document.body.appendChild(particle);
-        
-        setTimeout(() => {
-            particle.remove();
-        }, 1000);
-    }
-
-    // Page transition effects
-    const pageTransition = () => {
-        const overlay = document.createElement('div');
-        overlay.style.cssText = `
-            position: fixed;
-            top: 0;
-            left: 0;
-            width: 100%;
-            height: 100%;
-            background: var(--gradient);
-            z-index: 10000;
-            opacity: 0;
-            pointer-events: none;
-            transition: opacity 0.3s ease;
-        `;
-        
-        document.body.appendChild(overlay);
-        
-        setTimeout(() => {
-            overlay.style.opacity = '1';
-        }, 10);
-        
-        setTimeout(() => {
-            overlay.style.opacity = '0';
-            setTimeout(() => {
-                overlay.remove();
-            }, 300);
-        }, 500);
-    };
-
-    // Add page transition to navigation links
-    document.querySelectorAll('a[href^="/"]').forEach(link => {
-        link.addEventListener('click', (e) => {
-            if (!e.ctrlKey && !e.metaKey) {
-                e.preventDefault();
-                pageTransition();
-                setTimeout(() => {
-                    window.location.href = link.href;
-                }, 300);
-            }
-        });
-    });
+const ask = (title, message, action) => new Promise(resolve => {
+    const dialog = openDialog(title, html`<p>${message}</p><div class="dialog-foot">
+        <button class="btn" type="button" data-close>Cancel</button>
+        <button class="btn danger" type="button" data-yes>${action}</button></div>`);
+    dialog.querySelector('[data-yes]').onclick = () => { resolve(true); dialog.close(); };
+    dialog.addEventListener('close', () => resolve(false));
 });
 
-// Enhanced utility functions
-function showNotification(message, type = 'info') {
-    const notification = document.createElement('div');
-    notification.className = `notification notification-${type}`;
-    notification.innerHTML = `
-        <div class="notification-content">
-            <i class="fas fa-${getNotificationIcon(type)}"></i>
-            <span>${message}</span>
-        </div>
-        <button class="notification-close" onclick="this.parentElement.remove()">
-            <i class="fas fa-times"></i>
-        </button>
-    `;
-    
-    // Enhanced notification styles
-    notification.style.cssText = `
-        position: fixed;
-        top: 20px;
-        right: 20px;
-        background: var(--surface);
-        border: 1px solid var(--border);
-        border-radius: var(--radius-xl);
-        padding: var(--space-4);
-        box-shadow: var(--shadow-glow);
-        z-index: 10000;
-        display: flex;
-        align-items: center;
-        gap: var(--space-3);
-        min-width: 300px;
-        max-width: 500px;
-        animation: slideInRight 0.4s cubic-bezier(0.68, -0.55, 0.265, 1.55);
-        backdrop-filter: blur(20px);
-    `;
-    
-    // Type-specific styling
-    const colors = {
-        success: '#10b981',
-        error: '#ef4444',
-        warning: '#f59e0b',
-        info: '#06b6d4'
+// ── Passbook lines ──────────────────────────────────────────────────────────
+const ledgerHead = (extra = '') => html`<thead><tr><th>Date</th><th>Particulars</th><th class="amount">Money out</th><th class="amount">Money in</th>${extra}</tr></thead>`;
+// The empty cells must stay truly empty: phones hide them with td:empty
+const ledgerRow = (t, extra = '', i = 0) => html`<tr style="--i:${i}">
+    <td class="when">${dayName(t.date)} <small>${clock(t.time)}</small></td>
+    <td class="what"><b>${t.name}</b><small>${t.who ? `${t.who}, ` : ''}${categoryLabel(t.payee_type)}</small></td>
+    <td class="amount out">${isOut(t) ? money(t.amount) : ''}</td><td class="amount in">${isOut(t) ? '' : money(t.amount)}</td>${extra}</tr>`;
+const balanceCell = t => html`<td class="amount running">${money(t.balance)}</td>`;
+
+// ── Charts ──────────────────────────────────────────────────────────────────
+function niceAxis(value) {
+    if (value <= 0) return { top: 4, ticks: 4 };
+    const rough = value / 4, size = 10 ** Math.floor(Math.log10(rough));
+    const step = [1, 2, 2.5, 5, 10].find(n => n * size >= rough) * size;
+    const ticks = Math.ceil(value / step);
+    return { top: ticks * step, ticks };
+}
+const axisMoney = (value, top) => !value ? '₹0' : top >= 1e5 ? `₹${+(value / 1e5).toFixed(2)}L` : top >= 1e4 ? `₹${+(value / 1e3).toFixed(1)}K` : money(value);
+
+const dataTable = (headings, rows) => html`<details class="chart-data"><summary>Show as a table</summary><table>
+    <thead><tr>${headings.map(h => html`<th>${h}</th>`)}</tr></thead>
+    <tbody>${rows.map(row => html`<tr>${row.map(cell => html`<td>${cell}</td>`)}</tr>`)}</tbody></table></details>`;
+
+// rows: [{month: '2026-01', in, out}]
+function monthChart(target, rows) {
+    const { top, ticks } = niceAxis(Math.max(...rows.flatMap(r => [r.in, r.out])));
+    const every = Math.ceil(rows.length / 8);
+    const levels = Array.from({ length: ticks + 1 }, (_, i) => axisMoney(top / ticks * i, top));
+    fill(target, html`<div class="legend"><span><i style="--c:var(--in)"></i>Money in</span><span><i style="--c:var(--out)"></i>Money out</span></div>
+        <div class="columns" style="--ticks:${ticks}"><div class="axis num">${levels.map(level => html`<span>${level}</span>`)}</div>
+        <div class="plot">${rows.map(r => html`<div class="group" tabindex="0" role="img" aria-label="${monthName(r.month, true)}: ${money(r.in)} in, ${money(r.out)} out" data-tip="${monthName(r.month, true)}\nIn ${money(r.in)}\nOut ${money(r.out)}">
+            <i style="--c:var(--in);height:${r.in / top * 100}%"></i><i style="--c:var(--out);height:${r.out / top * 100}%"></i></div>`)}</div>
+        <div class="names">${rows.map((r, i) => html`<span>${i % every ? '' : monthName(r.month)}</span>`)}</div></div>
+        ${dataTable(['Month', 'Money in', 'Money out'], rows.map(r => [monthName(r.month, true), money(r.in), money(r.out)]))}`);
+}
+
+// rows: [[label, value]]
+function barList(target, rows, total = sum(rows, r => r[1])) {
+    rows = [...rows].sort((a, b) => b[1] - a[1]);
+    const top = Math.max(...rows.map(r => r[1]));
+    fill(target, rows.length ? html`<ul class="bars" style="--bar:var(--out)">${rows.map(([label, value]) => html`<li data-tip="${label}\n${money(value)}\n${Math.round(value / total * 100)}% of spending">
+        <span class="name">${label}</span><b class="num">${money(value)}</b><span class="track"><i style="width:${value / top * 100}%"></i></span></li>`)}</ul>`
+        : html`<p class="soft">Nothing spent in this period.</p>`);
+}
+
+(() => {
+    let tip;
+    const hide = () => { tip?.remove(); tip = null; };
+    const show = (mark, x, y) => {
+        hide();
+        tip = document.createElement('div');
+        tip.className = 'tip';
+        tip.textContent = mark.dataset.tip;
+        document.body.append(tip);
+        const box = tip.getBoundingClientRect();
+        tip.style.left = `${Math.max(8, Math.min(x + 12, innerWidth - box.width - 8))}px`;
+        tip.style.top = `${Math.max(8, y - box.height - 12)}px`;
     };
-    
-    notification.style.borderLeftColor = colors[type] || colors.info;
-    notification.style.borderLeftWidth = '4px';
-    
-    document.body.appendChild(notification);
-    
-    // Auto remove with fade out
-    setTimeout(() => {
-        if (notification.parentElement) {
-            notification.style.animation = 'slideOutRight 0.3s ease-in forwards';
-            setTimeout(() => notification.remove(), 300);
-        }
-    }, 5000);
-    
-    // Add click to dismiss
-    notification.addEventListener('click', () => {
-        notification.style.animation = 'slideOutRight 0.3s ease-in forwards';
-        setTimeout(() => notification.remove(), 300);
+    document.addEventListener('pointermove', event => {
+        const mark = event.target.closest?.('[data-tip]');
+        if (mark) show(mark, event.clientX, event.clientY); else hide();
     });
+    document.addEventListener('focusin', event => {
+        const mark = event.target.closest('[data-tip]');
+        if (!mark?.matches(':focus-visible')) return;
+        const box = mark.getBoundingClientRect();
+        show(mark, box.left, box.top + 20);
+    });
+    document.addEventListener('focusout', hide);
+    document.addEventListener('scroll', hide, true);
+})();
+
+// ── CSV ─────────────────────────────────────────────────────────────────────
+function downloadCsv(filename, headings, rows) {
+    const cell = value => {
+        let text = String(value ?? '');
+        // Stop spreadsheets running a name such as "=1+1" as a formula
+        if (typeof value === 'string' && /^[=+\-@\t\r]/.test(text)) text = `'${text}`;
+        return `"${text.replace(/"/g, '""')}"`;
+    };
+    const text = [headings, ...rows].map(row => row.map(cell).join(',')).join('\r\n');
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(new Blob(['﻿' + text], { type: 'text/csv' }));
+    link.download = filename;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+}
+function downloadEntries(filename, entries) {
+    if (!entries.length) return toast('There are no entries to download.', true);
+    const shared = entries.some(t => t.who);
+    downloadCsv(filename, ['Date', 'Time', 'Name', 'Category', 'Money out', 'Money in', ...(shared ? ['Added by'] : [])],
+        entries.map(t => [t.date, t.time, t.name, t.payee_type, isOut(t) ? t.amount : '', isOut(t) ? '' : t.amount, ...(shared ? [t.who] : [])]));
 }
 
-function getNotificationIcon(type) {
-    switch (type) {
-        case 'success': return 'check-circle';
-        case 'error': return 'exclamation-circle';
-        case 'warning': return 'exclamation-triangle';
-        default: return 'info-circle';
-    }
+// ── Appearance, guide and password eye ──────────────────────────────────────
+function setTheme(choice) {
+    localStorage.setItem('theme', choice);
+    applyTheme();
 }
-
-// Loading overlay utility
-function showLoadingOverlay(message = 'Loading...') {
-    const overlay = document.createElement('div');
-    overlay.id = 'loadingOverlay';
-    overlay.innerHTML = `
-        <div class="loading-content">
-            <div class="loading-spinner"></div>
-            <p>${message}</p>
-        </div>
-    `;
-    
-    overlay.style.cssText = `
-        position: fixed;
-        top: 0;
-        left: 0;
-        width: 100%;
-        height: 100%;
-        background: rgba(15, 15, 35, 0.9);
-        backdrop-filter: blur(10px);
-        z-index: 10001;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        animation: fadeIn 0.3s ease;
-    `;
-    
-    document.body.appendChild(overlay);
-    return overlay;
-}
-
-function hideLoadingOverlay() {
-    const overlay = document.getElementById('loadingOverlay');
-    if (overlay) {
-        overlay.style.animation = 'fadeOut 0.3s ease forwards';
-        setTimeout(() => overlay.remove(), 300);
+document.addEventListener('click', event => {
+    if (event.target.closest('[data-guide]')) openDialog('What you can do here', new Markup(byId('guideContent').innerHTML), true);
+    const eye = event.target.closest('[data-eye]');
+    if (eye) {
+        const input = eye.parentElement.querySelector('input');
+        const show = input.type === 'password';
+        input.type = show ? 'text' : 'password';
+        eye.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+        fill(eye, icon(show ? 'eye-off' : 'eye'));
     }
-}
-
-// Enhanced CSS animations
-const enhancedStyle = document.createElement('style');
-enhancedStyle.textContent = `
-    @keyframes slideInRight {
-        from {
-            transform: translateX(100%);
-            opacity: 0;
-        }
-        to {
-            transform: translateX(0);
-            opacity: 1;
-        }
-    }
-    
-    @keyframes slideOutRight {
-        from {
-            transform: translateX(0);
-            opacity: 1;
-        }
-        to {
-            transform: translateX(100%);
-            opacity: 0;
-        }
-    }
-    
-    @keyframes slideInLeft {
-        from {
-            transform: translateX(-100%);
-            opacity: 0;
-        }
-        to {
-            transform: translateX(0);
-            opacity: 1;
-        }
-    }
-    
-    @keyframes fadeIn {
-        from { opacity: 0; }
-        to { opacity: 1; }
-    }
-    
-    @keyframes fadeOut {
-        from { opacity: 1; }
-        to { opacity: 0; }
-    }
-    
-    @keyframes ripple {
-        to {
-            transform: scale(2);
-            opacity: 0;
-        }
-    }
-    
-    @keyframes particleFade {
-        0% {
-            opacity: 1;
-            transform: scale(1);
-        }
-        100% {
-            opacity: 0;
-            transform: scale(0) translateY(-20px);
-        }
-    }
-    
-    @keyframes targetBounce {
-        0%, 100% { transform: scale(1); }
-        50% { transform: scale(1.05); }
-    }
-    
-    .notification-content {
-        display: flex;
-        align-items: center;
-        gap: var(--space-2);
-        flex: 1;
-    }
-    
-    .notification-close {
-        background: none;
-        border: none;
-        color: var(--text-secondary);
-        cursor: pointer;
-        padding: var(--space-1);
-        border-radius: var(--radius-sm);
-        transition: var(--transition);
-    }
-    
-    .notification-close:hover {
-        background: var(--background);
-        color: var(--text-primary);
-        transform: scale(1.1);
-    }
-    
-    .loading-content {
-        text-align: center;
-        color: var(--text-primary);
-    }
-    
-    .loading-spinner {
-        width: 50px;
-        height: 50px;
-        border: 4px solid rgba(139, 92, 246, 0.3);
-        border-radius: 50%;
-        border-top-color: var(--primary);
-        animation: spin 1s linear infinite;
-        margin: 0 auto var(--space-4);
-    }
-    
-    .animate-in {
-        animation: bounceIn 0.6s ease-out;
-    }
-    
-    @keyframes bounceIn {
-        0% {
-            opacity: 0;
-            transform: scale(0.3) translateY(50px);
-        }
-        50% {
-            opacity: 1;
-            transform: scale(1.05) translateY(-10px);
-        }
-        70% {
-            transform: scale(0.9) translateY(0px);
-        }
-        100% {
-            opacity: 1;
-            transform: scale(1) translateY(0px);
-        }
-    }
-`;
-document.head.appendChild(enhancedStyle);
-
-// Export enhanced utilities
-window.FinAnalyzer = {
-    showNotification,
-    showLoadingOverlay,
-    hideLoadingOverlay
-};
+});

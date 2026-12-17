@@ -1,741 +1,243 @@
 {% extends "base.html" %}
 {% block title %}Groups - FinAnalyzer{% endblock %}
-{% block page_title %}Groups{% endblock %}
 
 {% block content %}
-<div style="display:grid;grid-template-columns:1fr 2fr;gap:var(--space-6)">
-    <!-- Left Sidebar -->
-    <div style="display:flex;flex-direction:column;gap:var(--space-6)">
-        <!-- Create Group Card -->
-        <div class="card" style="animation:fadeUp .6s var(--ease) both">
-            <div class="card-header">
-                <h3 class="card-title"><i class="fas fa-users-plus" style="color:var(--accent-light);margin-right:8px"></i>Create Group</h3>
-            </div>
-            <form id="createGroupForm">
-                <div class="form-group"><input type="text" id="groupName" class="form-input" placeholder="Group Name" required></div>
-                <div class="form-group"><textarea id="groupDescription" class="form-input" placeholder="Description (optional)" rows="2"></textarea></div>
-                <div class="form-group">
-                    <select id="groupType" class="form-input" required>
-                        <option value="Family">👨‍👩‍👧‍👦 Family</option>
-                        <option value="Friends">👥 Friends</option>
-                        <option value="Roommates">🏠 Roommates</option>
-                        <option value="Trip">✈️ Trip</option>
-                        <option value="Project">💼 Project</option>
-                        <option value="Other">📋 Other</option>
-                    </select>
-                </div>
-                <div class="form-group">
-                    <label class="form-label" style="font-size:var(--fs-sm);margin-bottom:8px">Group Color</label>
-                    <div style="display:flex;gap:8px;flex-wrap:wrap">
-                        <input type="radio" name="groupColor" value="#6366f1" id="color1" checked style="display:none">
-                        <label for="color1" class="color-option" style="background:#6366f1"></label>
-                        <input type="radio" name="groupColor" value="#ec4899" id="color2" style="display:none">
-                        <label for="color2" class="color-option" style="background:#ec4899"></label>
-                        <input type="radio" name="groupColor" value="#10b981" id="color3" style="display:none">
-                        <label for="color3" class="color-option" style="background:#10b981"></label>
-                        <input type="radio" name="groupColor" value="#f59e0b" id="color4" style="display:none">
-                        <label for="color4" class="color-option" style="background:#f59e0b"></label>
-                        <input type="radio" name="groupColor" value="#8b5cf6" id="color5" style="display:none">
-                        <label for="color5" class="color-option" style="background:#8b5cf6"></label>
-                    </div>
-                </div>
-                <button type="submit" class="btn btn-primary" style="width:100%"><i class="fas fa-plus"></i> Create Group</button>
-            </form>
+<header class="page-head">
+    <div><h1>Groups</h1><p>See spending together. Everyone approved in a group can see all the entries its members have added.</p></div>
+    <div class="row"><button class="btn" type="button" id="join">Join with a code</button><button class="btn main" type="button" id="create">Create a group</button></div>
+</header>
+
+<div class="stack">
+    <div class="pick" id="groups"></div>
+    <section class="sheet empty" id="noGroups" hidden><h3>No groups yet</h3>
+        <p>Create one and share its code, or join with a code someone gave you.</p></section>
+
+    <section class="sheet" id="group" hidden>
+        <div class="sheet-head"><div><h2 id="groupName"></h2><p class="soft" id="groupAbout"></p></div></div>
+        <div class="subtabs" role="tablist" id="tabs">
+            <button role="tab" type="button" data-tab="spending">Spending</button>
+            <button role="tab" type="button" data-tab="entries">Entries</button>
+            <button role="tab" type="button" data-tab="members">Members</button>
+            <button role="tab" type="button" data-tab="invite">Invite</button>
+            <button role="tab" type="button" data-tab="manage" id="manageTab">Manage</button>
         </div>
-
-        <!-- Join Group Card -->
-        <div class="card" style="animation:fadeUp .6s var(--ease) .1s both">
-            <div class="card-header">
-                <h3 class="card-title"><i class="fas fa-user-plus" style="color:var(--success);margin-right:8px"></i>Join Group</h3>
-            </div>
-            <form id="joinGroupForm">
-                <div class="form-group"><input type="text" id="inviteCode" class="form-input" placeholder="Enter Invite Code" required maxlength="6" style="text-transform:uppercase"></div>
-                <button type="submit" class="btn btn-outline" style="width:100%"><i class="fas fa-sign-in-alt"></i> Join Group</button>
-            </form>
+        <div id="dates" class="form-grid" style="margin-bottom:1.25rem">
+            <div class="field"><label for="quick">Show</label><select id="quick">
+                <option value="month">This month</option><option value="90" selected>Last 3 months</option><option value="year">This year</option><option value="all">Everything</option><option value="custom">Dates I choose</option></select></div>
+            <div class="field"><label for="from">From</label><input type="date" id="from"></div>
+            <div class="field"><label for="to">To</label><input type="date" id="to"></div>
         </div>
-    </div>
-
-    <!-- Right Content Area -->
-    <div style="display:flex;flex-direction:column;gap:var(--space-6)">
-        <!-- My Groups List -->
-        <div class="card" style="animation:fadeUp .6s var(--ease) .05s both">
-            <div class="card-header">
-                <h3 class="card-title">My Groups</h3>
-                <div style="display:flex;gap:8px">
-                    <button class="btn btn-sm" onclick="loadGroups()" title="Refresh"><i class="fas fa-rotate"></i></button>
-                </div>
-            </div>
-            <div id="groupsList">
-                <div style="text-align:center;padding:var(--space-8);color:var(--text-muted)">
-                    <div class="spin" style="margin:0 auto 12px"></div>
-                    <p>Loading groups...</p>
-                </div>
-            </div>
-        </div>
-
-        <!-- Group Details (Inline View) -->
-        <div id="groupDetailModal" style="display:none">
-            <div class="card" style="animation:fadeUp .6s var(--ease) .1s both">
-                <div class="card-header">
-                    <h3 id="modalGroupName" class="card-title">Group Details</h3>
-                    <button class="btn btn-sm" onclick="closeGroupDetail()"><i class="fas fa-times"></i></button>
-                </div>
-                <div class="card-body">
-                    <!-- Group Info -->
-                    <div style="display:flex;align-items:center;gap:16px;margin-bottom:var(--space-6);padding:16px;background:rgba(255,255,255,.03);border-radius:var(--radius-xl)">
-                        <div id="groupAvatar" style="width:64px;height:64px;border-radius:var(--radius-xl);display:flex;align-items:center;justify-content:center;font-size:24px;font-weight:600;color:#fff"></div>
-                        <div style="flex:1">
-                            <h3 id="detailGroupName" style="margin-bottom:4px"></h3>
-                            <p id="detailGroupDesc" style="color:var(--text-muted);font-size:var(--fs-sm);margin-bottom:8px"></p>
-                            <div style="display:flex;gap:12px;font-size:var(--fs-sm)">
-                                <span id="detailGroupType" style="padding:4px 10px;background:rgba(99,102,241,.15);color:var(--accent-light);border-radius:var(--radius-md)"></span>
-                                <span id="detailGroupMembers" style="color:var(--text-muted)"></span>
-                            </div>
-                        </div>
-                        <button class="btn btn-sm btn-outline" onclick="showGroupSettings()" id="settingsBtn" style="display:none">
-                            <i class="fas fa-cog"></i> Settings
-                        </button>
-                    </div>
-
-                    <!-- Tabs -->
-                    <div style="display:flex;gap:4px;margin-bottom:var(--space-5);border-bottom:1px solid var(--border)">
-                        <button class="tab-btn active" onclick="switchTab('members')">Members</button>
-                        <button class="tab-btn" onclick="switchTab('invite')">Invite</button>
-                        <button class="tab-btn" onclick="switchTab('expenses')">Expenses</button>
-                    </div>
-
-                    <!-- Members Tab -->
-                    <div id="membersTab" class="tab-content">
-                        <div id="membersList"></div>
-                    </div>
-
-                    <!-- Invite Tab -->
-                    <div id="inviteTab" class="tab-content" style="display:none">
-                        <div style="display:grid;gap:var(--space-5)">
-                            <div style="padding:16px;background:rgba(99,102,241,.08);border-radius:var(--radius-xl);border:1px solid rgba(99,102,241,.2)">
-                                <label style="font-size:var(--fs-sm);color:var(--text-muted);margin-bottom:8px;display:block">Invite Code</label>
-                                <div style="display:flex;gap:8px">
-                                    <input type="text" id="inviteCodeDisplay" class="form-input" readonly style="font-size:20px;font-weight:600;letter-spacing:2px;text-align:center">
-                                    <button class="btn btn-primary" onclick="copyInviteCode()"><i class="fas fa-copy"></i></button>
-                                </div>
-                            </div>
-                            <div>
-                                <label style="font-size:var(--fs-sm);color:var(--text-muted);margin-bottom:8px;display:block">Invite via Email</label>
-                                <div style="display:flex;gap:8px">
-                                    <input type="email" id="inviteEmail" class="form-input" placeholder="friend@email.com" style="flex:1">
-                                    <button class="btn btn-outline" onclick="sendEmailInvite()">
-                                        <i class="fas fa-envelope"></i> Send
-                                    </button>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- Expenses Tab -->
-                    <div id="expensesTab" class="tab-content" style="display:none">
-                        <p style="text-align:center;color:var(--text-muted);padding:var(--space-8)">Group expenses feature coming soon...</p>
-                    </div>
-                </div>
-            </div>
-        </div>
-
-        <!-- Settings Modal -->
-        <div id="settingsModal" class="modal-overlay" style="display:none">
-            <div class="modal-dialog" style="max-width:700px">
-                <div class="modal-header">
-                    <h3><i class="fas fa-cog" style="color:var(--accent-light);margin-right:8px"></i>Group Settings</h3>
-                    <button class="modal-close" onclick="closeSettings()"><i class="fas fa-times"></i></button>
-                </div>
-                <div class="modal-body" style="max-height:70vh;overflow-y:auto">
-                    <form id="settingsForm">
-                        <!-- Basic Information Section -->
-                        <div style="margin-bottom:var(--space-6)">
-                            <h4 style="font-size:var(--fs-base);margin-bottom:var(--space-4);color:var(--accent-light);display:flex;align-items:center;gap:8px">
-                                <i class="fas fa-info-circle"></i> Basic Information
-                            </h4>
-                            <div style="display:grid;gap:var(--space-4)">
-                                <div class="form-group">
-                                    <label class="form-label">Group Name</label>
-                                    <input type="text" id="settingsName" class="form-input" placeholder="Enter group name" required>
-                                </div>
-                                <div class="form-group">
-                                    <label class="form-label">Description</label>
-                                    <textarea id="settingsDescription" class="form-input" rows="3" placeholder="What's this group about?"></textarea>
-                                </div>
-                            </div>
-                        </div>
-
-                        <!-- Group Configuration Section -->
-                        <div style="margin-bottom:var(--space-6);padding-top:var(--space-6);border-top:1px solid var(--border)">
-                            <h4 style="font-size:var(--fs-base);margin-bottom:var(--space-4);color:var(--accent-light);display:flex;align-items:center;gap:8px">
-                                <i class="fas fa-sliders"></i> Configuration
-                            </h4>
-                            <div style="display:grid;grid-template-columns:1fr 1fr;gap:var(--space-4)">
-                                <div class="form-group">
-                                    <label class="form-label">Group Type</label>
-                                    <select id="settingsType" class="form-input">
-                                        <option value="Family">👨‍👩‍👧‍👦 Family</option>
-                                        <option value="Friends">👥 Friends</option>
-                                        <option value="Roommates">🏠 Roommates</option>
-                                        <option value="Trip">✈️ Trip</option>
-                                        <option value="Project">💼 Project</option>
-                                        <option value="Other">📋 Other</option>
-                                    </select>
-                                </div>
-                                <div class="form-group">
-                                    <label class="form-label">Privacy</label>
-                                    <select id="settingsPrivacy" class="form-input">
-                                        <option value="private">🔒 Private</option>
-                                        <option value="public">🌐 Public</option>
-                                    </select>
-                                </div>
-                            </div>
-                        </div>
-
-                        <!-- Member Settings Section -->
-                        <div style="margin-bottom:var(--space-6);padding-top:var(--space-6);border-top:1px solid var(--border)">
-                            <h4 style="font-size:var(--fs-base);margin-bottom:var(--space-4);color:var(--accent-light);display:flex;align-items:center;gap:8px">
-                                <i class="fas fa-users"></i> Member Settings
-                            </h4>
-                            <div style="padding:16px;background:rgba(99,102,241,.08);border-radius:var(--radius-xl);border:1px solid rgba(99,102,241,.2)">
-                                <label style="display:flex;align-items:center;gap:12px;cursor:pointer">
-                                    <input type="checkbox" id="settingsAutoApprove" style="width:20px;height:20px;cursor:pointer">
-                                    <div>
-                                        <div style="font-weight:500;margin-bottom:2px">Auto-approve new members</div>
-                                        <div style="font-size:var(--fs-xs);color:var(--text-muted)">New members can join instantly without admin approval</div>
-                                    </div>
-                                </label>
-                            </div>
-                        </div>
-
-                        <!-- Invite Code Section -->
-                        <div style="margin-bottom:var(--space-6);padding-top:var(--space-6);border-top:1px solid var(--border)">
-                            <h4 style="font-size:var(--fs-base);margin-bottom:var(--space-4);color:var(--accent-light);display:flex;align-items:center;gap:8px">
-                                <i class="fas fa-key"></i> Invite Code
-                            </h4>
-                            <div style="padding:16px;background:rgba(16,185,129,.08);border-radius:var(--radius-xl);border:1px solid rgba(16,185,129,.2)">
-                                <p style="font-size:var(--fs-sm);color:var(--text-muted);margin-bottom:12px">Generate a new invite code if you think the current one has been compromised</p>
-                                <button type="button" class="btn btn-outline" onclick="regenerateInviteCode()" style="border-color:var(--success);color:var(--success)">
-                                    <i class="fas fa-rotate"></i> Regenerate Invite Code
-                                </button>
-                            </div>
-                        </div>
-
-                        <!-- Action Buttons -->
-                        <div style="display:flex;gap:var(--space-4);justify-content:flex-end">
-                            <button type="button" class="btn btn-outline" onclick="closeSettings()">Cancel</button>
-                            <button type="submit" class="btn btn-primary"><i class="fas fa-save"></i> Save Changes</button>
-                        </div>
-
-                        <!-- Danger Zone Section -->
-                        <div style="margin-top:var(--space-8);padding-top:var(--space-6);border-top:2px solid var(--border)">
-                            <h4 style="font-size:var(--fs-base);margin-bottom:var(--space-3);color:var(--danger);display:flex;align-items:center;gap:8px">
-                                <i class="fas fa-exclamation-triangle"></i> Danger Zone
-                            </h4>
-                            <p style="font-size:var(--fs-sm);color:var(--text-muted);margin-bottom:var(--space-4)">These actions are irreversible. Please be careful.</p>
-                            <div style="display:grid;gap:var(--space-3)">
-                                <div style="padding:16px;background:rgba(245,158,11,.08);border-radius:var(--radius-xl);border:1px solid rgba(245,158,11,.2);display:flex;align-items:center;justify-content:space-between">
-                                    <div>
-                                        <div style="font-weight:500;margin-bottom:2px">Archive Group</div>
-                                        <div style="font-size:var(--fs-xs);color:var(--text-muted)">Hide this group from your list (can be restored)</div>
-                                    </div>
-                                    <button type="button" class="btn btn-sm btn-outline" onclick="archiveGroup()" style="border-color:var(--warning);color:var(--warning)">
-                                        <i class="fas fa-archive"></i> Archive
-                                    </button>
-                                </div>
-                                <div style="padding:16px;background:rgba(239,68,68,.08);border-radius:var(--radius-xl);border:1px solid rgba(239,68,68,.2);display:flex;align-items:center;justify-content:space-between">
-                                    <div>
-                                        <div style="font-weight:500;margin-bottom:2px">Delete Group</div>
-                                        <div style="font-size:var(--fs-xs);color:var(--text-muted)">Permanently delete this group and all its data</div>
-                                    </div>
-                                    <button type="button" class="btn btn-sm btn-outline" onclick="deleteGroup()" style="border-color:var(--danger);color:var(--danger)">
-                                        <i class="fas fa-trash"></i> Delete
-                                    </button>
-                                </div>
-                            </div>
-                        </div>
-                    </form>
-                </div>
-            </div>
-        </div>
-    </div>
+        <div id="panel" role="tabpanel"></div>
+    </section>
 </div>
-
-<style>
-/* Modal Overlay */
-.modal-overlay{position:fixed;inset:0;background:rgba(0,0,0,0.75);backdrop-filter:blur(8px);z-index:9999;display:flex;align-items:center;justify-content:center;padding:var(--space-6);animation:fadeIn .3s var(--ease)}
-.modal-dialog{background:#1a1f2e;border:1px solid rgba(255,255,255,.15);border-radius:var(--radius-2xl);width:100%;box-shadow:var(--shadow-xl);animation:slideUp .3s var(--ease);max-height:90vh;display:flex;flex-direction:column}
-.modal-header{padding:var(--space-5) var(--space-6);border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;background:rgba(255,255,255,.02)}
-.modal-header h3{font-size:var(--fs-xl);font-weight:600}
-.modal-close{background:transparent;border:none;color:var(--text-muted);cursor:pointer;width:32px;height:32px;border-radius:var(--radius-lg);display:flex;align-items:center;justify-content:center;transition:var(--transition)}
-.modal-close:hover{background:rgba(255,255,255,.1);color:var(--text-primary)}
-.modal-body{padding:var(--space-6);overflow-y:auto;background:#1a1f2e}
-@keyframes fadeIn{from{opacity:0}to{opacity:1}}
-@keyframes slideUp{from{transform:translateY(20px);opacity:0}to{transform:translateY(0);opacity:1}}
-
-.color-option{width:36px;height:36px;border-radius:var(--radius-lg);cursor:pointer;border:3px solid transparent;transition:var(--transition);display:inline-block}
-.color-option:hover{transform:scale(1.1)}
-input[type="radio"]:checked + .color-option{border-color:#fff;box-shadow:0 0 0 2px var(--bg-primary),0 0 0 4px currentColor}
-.tab-btn{padding:10px 20px;background:transparent;border:none;border-bottom:2px solid transparent;color:var(--text-muted);cursor:pointer;transition:var(--transition);font-weight:500}
-.tab-btn.active{color:var(--accent-light);border-bottom-color:var(--accent)}
-.tab-btn:hover:not(.active){color:var(--text-primary)}
-.member-card{display:flex;align-items:center;gap:12px;padding:12px;background:rgba(255,255,255,.03);border-radius:var(--radius-xl);margin-bottom:8px;transition:var(--transition)}
-.member-card:hover{background:rgba(255,255,255,.05)}
-.member-avatar{width:40px;height:40px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:600;color:#fff;font-size:14px}
-.role-badge{padding:4px 10px;border-radius:var(--radius-md);font-size:var(--fs-xs);font-weight:500}
-.role-admin{background:rgba(99,102,241,.15);color:var(--accent-light)}
-.role-member{background:rgba(16,185,129,.15);color:var(--success)}
-.role-viewer{background:rgba(148,163,184,.15);color:var(--text-muted)}
-.status-pending{opacity:.6}
-</style>
 {% endblock %}
 
 {% block scripts %}
 <script>
-let currentGroupId = null;
-let currentGroupData = null;
-let userEmail = '{{ session.get("user_email", "") }}';
+const TYPES = ['Family', 'Friends', 'Roommates', 'Trip', 'Project', 'Other'];
+const COLOURS = [['#1b2a6b', 'Navy'], ['#00754e', 'Green'], ['#a93f0d', 'Rust'], ['#7a2a7e', 'Purple'], ['#8a6100', 'Gold']];
+let groups = [], group = null, entries = [], tab = 'spending';
 
-// Load all groups
-async function loadGroups() {
-    try {
-        const response = await fetch('/api/groups');
-        const result = await response.json();
-        
-        const container = document.getElementById('groupsList');
-        
-        if (!result.success || !result.groups || result.groups.length === 0) {
-            container.innerHTML = '<div style="text-align:center;padding:var(--space-8);color:var(--text-muted)"><i class="fas fa-users" style="font-size:2rem;display:block;margin-bottom:12px;opacity:.4"></i><p>No groups yet. Create one above!</p></div>';
-            return;
-        }
-        
-        container.innerHTML = result.groups.map(group => {
-            const isAdmin = group.admin_email === userEmail;
-            const memberCount = group.members?.length || 0;
-            const color = group.color || '#6366f1';
-            
-            return `
-                <div class="member-card" onclick="viewGroup('${group.id}')" style="cursor:pointer">
-                    <div class="member-avatar" style="background:${color}">${group.name.charAt(0).toUpperCase()}</div>
-                    <div style="flex:1">
-                        <div style="font-weight:500;margin-bottom:2px">${group.name}</div>
-                        <div style="font-size:var(--fs-xs);color:var(--text-muted)">${memberCount} members • ${group.type || 'Other'}</div>
-                    </div>
-                    ${isAdmin ? '<span class="role-badge role-admin">Admin</span>' : ''}
-                    <i class="fas fa-chevron-right" style="color:var(--text-muted)"></i>
-                </div>
-            `;
-        }).join('');
-    } catch (error) {
-        document.getElementById('groupsList').innerHTML = '<div style="text-align:center;color:var(--danger);padding:var(--space-6)">Error loading groups</div>';
+const myRole = () => group.admin_email === ME ? 'owner' : group.members.find(m => m.email === ME)?.role || 'member';
+const isAdmin = () => ['owner', 'admin'].includes(myRole());
+const nameOf = email => group.members.find(m => m.email === email)?.name || email;
+const tint = colour => /^#[0-9a-f]{6}$/i.test(colour || '') ? colour : '#1b2a6b';
+const initial = (name, colour) => html`<span class="initial" style="--tint:${tint(colour)}">${(name || '?')[0].toUpperCase()}</span>`;
+const groupUrl = (path = '') => `/api/group/${encodeURIComponent(group.id)}${path}`;
+
+// ── List ──
+async function loadGroups(openId) {
+    const result = await api('/api/groups');
+    if (!result.success) return toast(result.message || 'Could not load your groups.', true);
+    groups = result.groups;
+    const open = groups.filter(g => !g.waiting && !g.archived);
+    byId('noGroups').hidden = groups.length > 0;
+    const next = open.find(g => g.id === openId) || open[0];
+    if (next) await openGroup(next.id);
+    else { group = null; byId('group').hidden = true; drawList(); }
+}
+function drawList() {
+    fill('groups', groups.map(g => html`<button type="button" data-group="${g.id}" aria-pressed="${g.id === group?.id}">${initial(g.name, g.color)}
+        <span><b>${g.name}</b><small>${g.waiting ? 'Waiting for approval' : g.archived ? 'Put away. Press to bring back' : plural(g.members.filter(m => m.status !== 'pending').length, 'member')}</small></span></button>`));
+}
+byId('groups').addEventListener('click', async event => {
+    const button = event.target.closest('[data-group]');
+    const picked = groups.find(g => g.id === button?.dataset.group);
+    if (!picked) return;
+    if (picked.waiting) return toast('The group owner has not approved you yet.', true);
+    if (picked.archived) {
+        const result = await send(button, `/api/group/${encodeURIComponent(picked.id)}/archive`, 'POST', { archive: false });
+        return result.success && loadGroups(picked.id);
     }
+    openGroup(picked.id);
+});
+
+async function openGroup(id) {
+    const [detail, spending] = await Promise.all([api(`/api/group/${encodeURIComponent(id)}`), api(`/api/group-analytics/${encodeURIComponent(id)}`)]);
+    if (!detail.success) return toast(detail.message || 'Could not open that group.', true);
+    group = detail.data;
+    entries = (spending.transactions || []).map(t => ({ ...t, amount: Number(t.amount) || 0, payee_type: t.payee_type || 'Other', name: t.name || 'Unknown', who: nameOf(t.submitted_by) }))
+        .sort((a, b) => `${b.date}${b.time}`.localeCompare(`${a.date}${a.time}`));
+    byId('group').hidden = false;
+    byId('groupName').textContent = group.name;
+    byId('groupAbout').textContent = [group.type, group.description].filter(Boolean).join('. ');
+    byId('manageTab').hidden = !isAdmin();
+    if (tab === 'manage' && !isAdmin()) tab = 'spending';
+    drawList();
+    show();
 }
 
-// View group details
-async function viewGroup(groupId) {
-    currentGroupId = groupId;
-    
-    try {
-        const response = await fetch(`/api/group/${groupId}`);
-        const result = await response.json();
-        
-        if (!result.success) {
-            if (window.FinAnalyzer) window.FinAnalyzer.showNotification(result.message, 'error');
-            return;
-        }
-        
-        currentGroupData = result.data;
-        const group = result.data;
-        const isAdmin = group.admin_email === userEmail;
-        
-        // Update modal
-        document.getElementById('modalGroupName').textContent = group.name;
-        document.getElementById('detailGroupName').textContent = group.name;
-        document.getElementById('detailGroupDesc').textContent = group.description || 'No description';
-        document.getElementById('detailGroupType').textContent = group.type || 'Other';
-        document.getElementById('detailGroupMembers').textContent = `${group.members?.length || 0} members`;
-        
-        const avatar = document.getElementById('groupAvatar');
-        avatar.style.background = group.color || '#6366f1';
-        avatar.textContent = group.name.charAt(0).toUpperCase();
-        
-        // Show settings button only for admin
-        document.getElementById('settingsBtn').style.display = isAdmin ? 'block' : 'none';
-        
-        // Load members
-        loadMembers(group);
-        
-        // Load invite info
-        loadInviteInfo(groupId);
-        
-        // Show inline (not modal)
-        document.getElementById('groupDetailModal').style.display = 'block';
-    } catch (error) {
-        if (window.FinAnalyzer) window.FinAnalyzer.showNotification('Error loading group', 'error');
-    }
+// ── Tabs ──
+byId('tabs').addEventListener('click', event => {
+    if (event.target.dataset.tab) { tab = event.target.dataset.tab; show(); }
+});
+function show() {
+    document.querySelectorAll('[data-tab]').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === tab));
+    byId('dates').hidden = !['spending', 'entries'].includes(tab);
+    ({ spending: showSpending, entries: showEntries, members: showMembers, invite: showInvite, manage: showManage })[tab]();
 }
 
-function closeGroupDetail() {
-    document.getElementById('groupDetailModal').style.display = 'none';
-    currentGroupId = null;
-    currentGroupData = null;
+function setDates() {
+    const choice = byId('quick').value, today = new Date();
+    if (choice === 'custom') return;
+    const start = { month: new Date(today.getFullYear(), today.getMonth(), 1), 90: new Date(today.getFullYear(), today.getMonth() - 2, 1), year: new Date(today.getFullYear(), 0, 1) }[choice];
+    byId('from').value = start ? isoDay(start) : '';
+    byId('to').value = start ? isoDay(today) : '';
+}
+byId('quick').onchange = () => { setDates(); show(); };
+['from', 'to'].forEach(id => byId(id).onchange = () => { byId('quick').value = 'custom'; show(); });
+const inDates = () => entries.filter(t => (!byId('from').value || t.date >= byId('from').value) && (!byId('to').value || t.date <= byId('to').value));
+
+function showSpending() {
+    const rows = inDates(), out = rows.filter(isOut), total = sum(out);
+    if (!rows.length) return fill('panel', html`<div class="empty"><h3>No entries in these dates</h3><p>Entries appear when members add receipts to their own passbook.</p></div>`);
+    const people = group.members.filter(m => m.status !== 'pending').map(m => [m.name || m.email, sum(out.filter(t => t.submitted_by === m.email))]);
+    const share = total / people.length;
+    fill('panel', html`<dl class="facts"><div><dt>Spent together</dt><dd class="out">${money(total)}</dd></div><div><dt>Received together</dt><dd class="in">${money(sum(rows.filter(t => !isOut(t))))}</dd></div></dl><br>
+        <div class="cols half">
+            <section><h3>By person</h3><br><div id="byPerson"></div></section>
+            <section><h3>By category</h3><br><div id="byCategory"></div></section>
+            <section><h3>Month by month</h3><br><div id="byMonth"></div></section>
+            <section><h3>If all of this were split equally</h3><p class="soft small">This counts every payment above, personal ones too. Each share would be ${money(Math.round(share))}.</p>
+                <dl class="facts">${people.map(([name, spent]) => html`<div><dt>${name}</dt><dd>${Math.round(spent - share) === 0 ? 'Even' : `${spent > share ? 'Gets' : 'Gives'} ${money(Math.abs(Math.round(spent - share)))}`}</dd></div>`)}</dl></section>
+        </div>`);
+    barList('byPerson', people);
+    barList('byCategory', totalBy(out, t => categoryLabel(t.payee_type)));
+    const months = [...new Set(rows.map(t => t.date.slice(0, 7)))].filter(Boolean).sort();
+    monthChart('byMonth', months.map(month => {
+        const inMonth = rows.filter(t => t.date.startsWith(month));
+        return { month, in: sum(inMonth.filter(t => !isOut(t))), out: sum(inMonth.filter(isOut)) };
+    }));
 }
 
-// Load members
-function loadMembers(group) {
-    const container = document.getElementById('membersList');
-    const isAdmin = group.admin_email === userEmail;
-    
-    if (!group.members || group.members.length === 0) {
-        container.innerHTML = '<p style="text-align:center;color:var(--text-muted);padding:var(--space-6)">No members</p>';
-        return;
-    }
-    
-    container.innerHTML = group.members.map(member => {
-        const isCurrentUser = member.email === userEmail;
-        const isPending = member.status === 'pending';
-        const avatarColor = stringToColor(member.email);
-        
-        return `
-            <div class="member-card ${isPending ? 'status-pending' : ''}">
-                <div class="member-avatar" style="background:${avatarColor}">${member.name.charAt(0).toUpperCase()}</div>
-                <div style="flex:1">
-                    <div style="font-weight:500">${member.name} ${isCurrentUser ? '(You)' : ''}</div>
-                    <div style="font-size:var(--fs-xs);color:var(--text-muted)">${member.email}</div>
-                </div>
-                <span class="role-badge role-${member.role}">${member.role}</span>
-                ${isPending ? '<span style="font-size:var(--fs-xs);color:var(--warning)">Pending</span>' : ''}
-                ${isAdmin && !isCurrentUser ? `
-                    <div style="display:flex;gap:4px">
-                        <button class="btn btn-sm" onclick="changeRole(event, '${member.email}')" title="Change Role"><i class="fas fa-user-tag"></i></button>
-                        <button class="btn btn-sm" onclick="removeMember(event, '${member.email}')" title="Remove" style="color:var(--danger)"><i class="fas fa-user-minus"></i></button>
-                    </div>
-                ` : ''}
-                ${!isAdmin && isCurrentUser && member.role !== 'admin' ? `
-                    <button class="btn btn-sm btn-outline" onclick="leaveGroup(event)" style="color:var(--danger)">Leave</button>
-                ` : ''}
-            </div>
-        `;
-    }).join('');
+let entryLimit = 30;
+function showEntries() {
+    const rows = inDates();
+    if (!rows.length) return fill('panel', html`<div class="empty"><h3>No entries in these dates</h3></div>`);
+    fill('panel', html`<div class="sheet-head"><p>${plural(rows.length, 'entry', 'entries')}</p><button class="btn small" type="button" id="csv">${icon('download')} Download these</button></div>
+        <table class="ledger">${ledgerHead()}<tbody>${rows.slice(0, entryLimit).map(t => ledgerRow(t))}</tbody></table>
+        ${rows.length > entryLimit ? html`<br><button class="btn small" type="button" id="more">Show more</button>` : ''}`);
+    byId('csv').onclick = () => downloadEntries(`group-${isoDay(new Date())}.csv`, rows);
+    if (byId('more')) byId('more').onclick = () => { entryLimit += 30; showEntries(); };
 }
 
-// Load invite info
-async function loadInviteInfo(groupId) {
-    try {
-        const response = await fetch(`/api/group/${groupId}/invite-link`);
-        const result = await response.json();
-        
-        if (result.success) {
-            document.getElementById('inviteCodeDisplay').value = result.invite_code;
-        }
-    } catch (error) {
-        console.error('Error loading invite info:', error);
-    }
+function showMembers() {
+    const role = myRole(), admin = isAdmin();
+    fill('panel', html`<ul class="people">${group.members.map(m => {
+        const owner = m.email === group.admin_email, me = m.email === ME, pending = m.status === 'pending';
+        return html`<li data-email="${m.email}">${initial(m.name, group.color)}<div><b>${m.name}${me ? ' (you)' : ''}</b><br><span class="soft small">${m.email}</span></div>
+            ${owner ? html`<span class="soft">Owner</span>`
+            : pending ? admin ? html`<button class="btn main small" type="button" data-do="approve">Approve</button>` : html`<span class="soft">Waiting for approval</span>`
+            : role === 'owner' ? html`<select data-role aria-label="Role of ${m.name}">${option('member', 'Member', m.role)}${option('admin', 'Admin', m.role)}${m.role === 'viewer' ? option('viewer', 'Viewer', m.role) : ''}</select>
+                <button class="btn small" type="button" data-do="transfer">Make owner</button>`
+            : html`<span class="soft">${m.role === 'admin' ? 'Admin' : 'Member'}</span>`}
+            ${admin && !owner && !me ? html`<button class="btn danger small" type="button" data-do="remove">${pending ? 'Decline' : 'Remove'}</button>` : ''}
+            ${me && !owner ? html`<button class="btn danger small" type="button" data-do="leave">Leave group</button>` : ''}</li>`;
+    })}</ul>`);
 }
-
-// Switch tabs
-function switchTab(tab) {
-    document.querySelectorAll('.tab-btn').forEach(btn => btn.classList.remove('active'));
-    document.querySelectorAll('.tab-content').forEach(content => content.style.display = 'none');
-    
-    event.target.classList.add('active');
-    document.getElementById(tab + 'Tab').style.display = 'block';
-}
-
-// Copy invite code
-function copyInviteCode() {
-    const code = document.getElementById('inviteCodeDisplay').value;
-    navigator.clipboard.writeText(code).then(() => {
-        if (window.FinAnalyzer) window.FinAnalyzer.showNotification('Invite code copied!', 'success');
-    });
-}
-
-// Send email invite
-async function sendEmailInvite() {
-    const email = document.getElementById('inviteEmail').value;
-    if (!email) {
-        if (window.FinAnalyzer) window.FinAnalyzer.showNotification('Please enter an email', 'error');
-        return;
-    }
-    
-    try {
-        const response = await fetch(`/api/group/${currentGroupId}/invite-email`, {
-            method: 'POST',
-            headers: {'Content-Type': 'application/json'},
-            body: JSON.stringify({email})
-        });
-        const result = await response.json();
-        
-        if (result.success) {
-            if (window.FinAnalyzer) window.FinAnalyzer.showNotification(result.message, 'success');
-            document.getElementById('inviteEmail').value = '';
-        } else {
-            if (window.FinAnalyzer) window.FinAnalyzer.showNotification(result.message, 'error');
-        }
-    } catch (error) {
-        if (window.FinAnalyzer) window.FinAnalyzer.showNotification('Error sending invite', 'error');
-    }
-}
-
-// Remove member
-async function removeMember(event, memberEmail) {
-    event.stopPropagation();
-    
-    if (!confirm(`Remove ${memberEmail} from group?`)) return;
-    
-    try {
-        const response = await fetch(`/api/group/${currentGroupId}/member/${encodeURIComponent(memberEmail)}`, {
-            method: 'DELETE'
-        });
-        const result = await response.json();
-        
-        if (result.success) {
-            if (window.FinAnalyzer) window.FinAnalyzer.showNotification(result.message, 'success');
-            viewGroup(currentGroupId); // Reload
-        } else {
-            if (window.FinAnalyzer) window.FinAnalyzer.showNotification(result.message, 'error');
-        }
-    } catch (error) {
-        if (window.FinAnalyzer) window.FinAnalyzer.showNotification('Error removing member', 'error');
-    }
-}
-
-// Change role
-async function changeRole(event, memberEmail) {
-    event.stopPropagation();
-    
-    const role = prompt('Enter new role (admin/member/viewer):');
-    if (!role || !['admin', 'member', 'viewer'].includes(role.toLowerCase())) return;
-    
-    try {
-        const response = await fetch(`/api/group/${currentGroupId}/member/role`, {
-            method: 'PUT',
-            headers: {'Content-Type': 'application/json'},
-            body: JSON.stringify({member_email: memberEmail, role: role.toLowerCase()})
-        });
-        const result = await response.json();
-        
-        if (result.success) {
-            if (window.FinAnalyzer) window.FinAnalyzer.showNotification(result.message, 'success');
-            viewGroup(currentGroupId); // Reload
-        } else {
-            if (window.FinAnalyzer) window.FinAnalyzer.showNotification(result.message, 'error');
-        }
-    } catch (error) {
-        if (window.FinAnalyzer) window.FinAnalyzer.showNotification('Error changing role', 'error');
-    }
-}
-
-// Leave group
-async function leaveGroup(event) {
-    event.stopPropagation();
-    
-    if (!confirm('Are you sure you want to leave this group?')) return;
-    
-    try {
-        const response = await fetch(`/api/group/${currentGroupId}/leave`, {method: 'POST'});
-        const result = await response.json();
-        
-        if (result.success) {
-            if (window.FinAnalyzer) window.FinAnalyzer.showNotification(result.message, 'success');
-            closeGroupDetail();
-            loadGroups();
-        } else {
-            if (window.FinAnalyzer) window.FinAnalyzer.showNotification(result.message, 'error');
-        }
-    } catch (error) {
-        if (window.FinAnalyzer) window.FinAnalyzer.showNotification('Error leaving group', 'error');
-    }
-}
-
-// Show settings
-function showGroupSettings() {
-    if (!currentGroupData) return;
-    
-    document.getElementById('settingsName').value = currentGroupData.name;
-    document.getElementById('settingsDescription').value = currentGroupData.description || '';
-    document.getElementById('settingsType').value = currentGroupData.type || 'Other';
-    document.getElementById('settingsPrivacy').value = currentGroupData.privacy || 'private';
-    document.getElementById('settingsAutoApprove').checked = currentGroupData.auto_approve || false;
-    
-    document.getElementById('settingsModal').style.display = 'flex';
-}
-
-function closeSettings() {
-    document.getElementById('settingsModal').style.display = 'none';
-}
-
-// Regenerate invite code
-async function regenerateInviteCode() {
-    if (!confirm('Generate new invite code? Old code will stop working.')) return;
-    
-    try {
-        const response = await fetch(`/api/group/${currentGroupId}/settings`, {
-            method: 'PUT',
-            headers: {'Content-Type': 'application/json'},
-            body: JSON.stringify({regenerate_invite_code: true})
-        });
-        const result = await response.json();
-        
-        if (result.success) {
-            if (window.FinAnalyzer) window.FinAnalyzer.showNotification('New invite code generated', 'success');
-            loadInviteInfo(currentGroupId);
-        } else {
-            if (window.FinAnalyzer) window.FinAnalyzer.showNotification(result.message, 'error');
-        }
-    } catch (error) {
-        if (window.FinAnalyzer) window.FinAnalyzer.showNotification('Error generating code', 'error');
-    }
-}
-
-// Archive group
-async function archiveGroup() {
-    if (!confirm('Archive this group? You can unarchive it later.')) return;
-    
-    try {
-        const response = await fetch(`/api/group/${currentGroupId}/archive`, {
-            method: 'POST',
-            headers: {'Content-Type': 'application/json'},
-            body: JSON.stringify({archive: true})
-        });
-        const result = await response.json();
-        
-        if (result.success) {
-            if (window.FinAnalyzer) window.FinAnalyzer.showNotification(result.message, 'success');
-            closeSettings();
-            closeGroupDetail();
-            loadGroups();
-        } else {
-            if (window.FinAnalyzer) window.FinAnalyzer.showNotification(result.message, 'error');
-        }
-    } catch (error) {
-        if (window.FinAnalyzer) window.FinAnalyzer.showNotification('Error archiving group', 'error');
-    }
-}
-
-// Delete group
-async function deleteGroup() {
-    if (!confirm('⚠️ DELETE this group permanently? This cannot be undone!')) return;
-    if (!confirm('Are you absolutely sure? All group data will be lost!')) return;
-    
-    try {
-        const response = await fetch(`/api/group/${currentGroupId}/delete`, {method: 'DELETE'});
-        const result = await response.json();
-        
-        if (result.success) {
-            if (window.FinAnalyzer) window.FinAnalyzer.showNotification(result.message, 'success');
-            closeSettings();
-            closeGroupDetail();
-            loadGroups();
-        } else {
-            if (window.FinAnalyzer) window.FinAnalyzer.showNotification(result.message, 'error');
-        }
-    } catch (error) {
-        if (window.FinAnalyzer) window.FinAnalyzer.showNotification('Error deleting group', 'error');
-    }
-}
-
-// Helper: string to color
-function stringToColor(str) {
-    let hash = 0;
-    for (let i = 0; i < str.length; i++) {
-        hash = str.charCodeAt(i) + ((hash << 5) - hash);
-    }
-    const colors = ['#6366f1', '#ec4899', '#10b981', '#f59e0b', '#8b5cf6', '#06b6d4', '#f43f5e'];
-    return colors[Math.abs(hash) % colors.length];
-}
-
-// Create group form
-document.getElementById('createGroupForm').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    
-    const data = {
-        name: document.getElementById('groupName').value,
-        description: document.getElementById('groupDescription').value,
-        type: document.getElementById('groupType').value,
-        color: document.querySelector('input[name="groupColor"]:checked').value
+byId('panel').addEventListener('change', async event => {
+    if (!event.target.matches('[data-role]')) return;
+    await send(event.target, groupUrl('/member/role'), 'PUT', { member_email: event.target.closest('li').dataset.email, role: event.target.value });
+    openGroup(group.id);
+});
+byId('panel').addEventListener('click', async event => {
+    const button = event.target.closest('[data-do]');
+    if (!button) return;
+    const email = button.closest('li').dataset.email, path = `/member/${encodeURIComponent(email)}`;
+    const actions = {
+        approve: () => send(button, groupUrl(`${path}/approve`), 'POST', {}),
+        remove: async () => await ask('Remove this person?', `${nameOf(email)} will no longer see the group.`, 'Remove') && send(button, groupUrl(path), 'DELETE'),
+        transfer: async () => await ask('Make this person the owner?', `${nameOf(email)} will control the group, and you will become a member.`, 'Make owner') && send(button, groupUrl('/transfer-ownership'), 'POST', { new_admin_email: email }),
+        leave: async () => await ask('Leave this group?', 'You will need the code to join again.', 'Leave group') && send(button, groupUrl('/leave'), 'POST', {}),
     };
-    
-    try {
-        const response = await fetch('/api/create-group', {
-            method: 'POST',
-            headers: {'Content-Type': 'application/json'},
-            body: JSON.stringify(data)
-        });
-        const result = await response.json();
-        
-        if (result.success) {
-            if (window.FinAnalyzer) window.FinAnalyzer.showNotification(result.message, 'success');
-            document.getElementById('createGroupForm').reset();
-            loadGroups();
-        } else {
-            if (window.FinAnalyzer) window.FinAnalyzer.showNotification(result.message, 'error');
-        }
-    } catch (error) {
-        if (window.FinAnalyzer) window.FinAnalyzer.showNotification('Error creating group', 'error');
-    }
+    const result = await actions[button.dataset.do]();
+    if (result?.success) loadGroups(group.id);
 });
 
-// Join group form
-document.getElementById('joinGroupForm').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    
-    const inviteCode = document.getElementById('inviteCode').value.toUpperCase();
-    
-    try {
-        const response = await fetch('/api/join-group', {
-            method: 'POST',
-            headers: {'Content-Type': 'application/json'},
-            body: JSON.stringify({invite_code: inviteCode})
-        });
-        const result = await response.json();
-        
-        if (result.success) {
-            if (window.FinAnalyzer) window.FinAnalyzer.showNotification(result.message, 'success');
-            document.getElementById('joinGroupForm').reset();
-            loadGroups();
-        } else {
-            if (window.FinAnalyzer) window.FinAnalyzer.showNotification(result.message, 'error');
-        }
-    } catch (error) {
-        if (window.FinAnalyzer) window.FinAnalyzer.showNotification('Error joining group', 'error');
-    }
-});
-
-// Settings form
-document.getElementById('settingsForm').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    
-    const data = {
-        name: document.getElementById('settingsName').value,
-        description: document.getElementById('settingsDescription').value,
-        type: document.getElementById('settingsType').value,
-        privacy: document.getElementById('settingsPrivacy').value,
-        auto_approve: document.getElementById('settingsAutoApprove').checked
+function showInvite() {
+    fill('panel', html`<div class="cols half"><section class="form"><h3>Share this code</h3><p class="code">${group.invite_code}</p>
+            <p class="soft">They choose "Join with a code" on their Groups page. ${group.auto_approve ? 'They can see the group straight away.' : 'You approve them under Members.'}</p>
+            <button class="btn" type="button" id="copy">Copy code</button></section>
+        <form class="form" id="emailInvite"><h3>Or send it by email</h3><div class="field"><label for="inviteEmail">Their email</label><input id="inviteEmail" type="email" required></div><button class="btn">Send invite</button></form></div>`);
+    byId('copy').onclick = () => navigator.clipboard.writeText(group.invite_code).then(() => toast('Code copied.'), () => toast('Could not copy. Please select the code and copy it.', true));
+    byId('emailInvite').onsubmit = async event => {
+        event.preventDefault();
+        const result = await send(event.submitter, groupUrl('/invite-email'), 'POST', { email: byId('inviteEmail').value.trim().toLowerCase() });
+        if (result.success) event.target.reset();
     };
-    
-    try {
-        const response = await fetch(`/api/group/${currentGroupId}/settings`, {
-            method: 'PUT',
-            headers: {'Content-Type': 'application/json'},
-            body: JSON.stringify(data)
-        });
-        const result = await response.json();
-        
-        if (result.success) {
-            if (window.FinAnalyzer) window.FinAnalyzer.showNotification(result.message, 'success');
-            closeSettings();
-            viewGroup(currentGroupId); // Reload
-            loadGroups(); // Refresh list
-        } else {
-            if (window.FinAnalyzer) window.FinAnalyzer.showNotification(result.message, 'error');
-        }
-    } catch (error) {
-        if (window.FinAnalyzer) window.FinAnalyzer.showNotification('Error updating settings', 'error');
-    }
-});
+}
 
-// Load groups on page load
-document.addEventListener('DOMContentLoaded', loadGroups);
+const groupFields = (g = {}) => html`<div class="form-grid"><div class="field"><label for="gName">Group name</label><input id="gName" name="name" maxlength="80" required value="${g.name}"></div>
+    <div class="field"><label for="gType">Kind</label><select id="gType" name="type">${TYPES.map(type => option(type, type, g.type || 'Friends'))}</select></div></div>
+    <div class="field"><label for="gAbout">What is it for? (optional)</label><input id="gAbout" name="description" maxlength="200" value="${g.description}"></div>
+    <div class="field"><label for="gColour">Colour</label><select id="gColour" name="color">${COLOURS.map(([value, label]) => option(value, label, g.color))}</select></div>
+    <label class="check"><input type="checkbox" name="auto_approve" ${g.auto_approve ? new Markup('checked') : ''}><span>Let anyone with the code in without approval. They will see every entry straight away.</span></label>`;
+const readGroup = form => ({ ...Object.fromEntries(new FormData(form)), auto_approve: form.auto_approve.checked });
+
+function showManage() {
+    fill('panel', html`<form class="form" id="groupForm">${groupFields(group)}<button class="btn main">Save changes</button></form><br>
+        <div class="row"><button class="btn" type="button" id="newCode">Make a new invite code</button>
+        ${myRole() === 'owner' ? html`<button class="btn" type="button" id="archive">Put group away</button><button class="btn danger" type="button" id="deleteGroup">Delete group</button>` : ''}</div>`);
+    byId('groupForm').onsubmit = async event => {
+        event.preventDefault();
+        const result = await send(event.submitter, groupUrl('/settings'), 'PUT', readGroup(event.target));
+        if (result.success) loadGroups(group.id);
+    };
+    byId('newCode').onclick = async event => {
+        if (!await ask('Make a new code?', 'The old code will stop working.', 'Make new code')) return;
+        const result = await send(event.target, groupUrl('/settings'), 'PUT', { regenerate_invite_code: true });
+        if (result.success) { tab = 'invite'; openGroup(group.id); }
+    };
+    if (myRole() !== 'owner') return;
+    byId('archive').onclick = async event => {
+        if (!await ask('Put this group away?', 'It disappears for every member. You can bring it back from this page.', 'Put away')) return;
+        if ((await send(event.target, groupUrl('/archive'), 'POST', { archive: true })).success) { tab = 'spending'; loadGroups(); }
+    };
+    byId('deleteGroup').onclick = async event => {
+        if (!await ask('Delete this group?', `${group.name} will be deleted for every member. This cannot be undone. Their own entries are kept.`, 'Delete group')) return;
+        if ((await send(event.target, groupUrl('/delete'), 'DELETE')).success) { tab = 'spending'; loadGroups(); }
+    };
+}
+
+// ── Create and join ──
+byId('create').onclick = () => {
+    const dialog = openDialog('Create a group', html`<form class="form">${groupFields()}<div class="dialog-foot"><button class="btn main">Create group</button></div></form>`);
+    dialog.querySelector('form').onsubmit = async event => {
+        event.preventDefault();
+        const result = await send(event.submitter, '/api/create-group', 'POST', readGroup(event.target));
+        if (result.success) { dialog.close(); tab = 'invite'; loadGroups(result.group.id); }
+    };
+};
+byId('join').onclick = () => {
+    const dialog = openDialog('Join a group', html`<form class="form"><div class="field"><label for="code">Invite code</label><input id="code" maxlength="6" minlength="6" required autocomplete="off" style="text-transform:uppercase"></div>
+        <p class="soft">Once you are in, members can see the entries in your passbook, and you can see theirs.</p><div class="dialog-foot"><button class="btn main">Join group</button></div></form>`);
+    dialog.querySelector('form').onsubmit = async event => {
+        event.preventDefault();
+        const result = await send(event.submitter, '/api/join-group', 'POST', { invite_code: byId('code').value });
+        if (result.success) { dialog.close(); loadGroups(group?.id); }
+    };
+};
+setDates();
+loadGroups();
 </script>
 {% endblock %}

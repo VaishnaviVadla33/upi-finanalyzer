@@ -42,6 +42,17 @@ class LedgerTests(unittest.TestCase):
         stored = {"amount": 5, "date": datetime(2025, 12, 31, 20, 0, tzinfo=timezone.utc)}
         self.assertEqual(ledger.clean_transaction("a", stored, "debit")["date"], "2026-01-01")
 
+    def test_goal_and_limits(self):
+        settings = {"savings_goal": {"enabled": True, "monthly_target": 100},
+                    "spending_alerts": [{"id": "a", "type": "monthly", "limit": 30, "category": "Food"},
+                                        {"id": "b", "type": "daily", "limit": 1, "category": "all"},
+                                        {"id": "c", "type": "monthly", "limit": 1, "category": "Food", "enabled": False}]}
+        rows = [entry("2026-01-02", 30), entry("2025-12-31", 500), entry("2026-01-01", 80, "credit")]
+        progress, reached, has_income = ledger.check_goals(rows, settings, self.NOW)
+        self.assertEqual((progress["current"], progress["percentage"], progress["status"]), (50, 50, "in_progress"))
+        self.assertEqual([a["id"] for a in reached], ["a"])
+        self.assertTrue(has_income)
+
     def test_old_bills_category_becomes_utilities(self):
         self.assertEqual(ledger.clean_transaction("a", {"payee_type": "Bills"}, "debit")["payee_type"], "Utilities")
 
@@ -60,7 +71,7 @@ class DemoTests(unittest.TestCase):
                 "/api/groups", "/api/group/demo-flat", "/api/group-analytics/demo-flat", "/api/group-analytics/summary"]
         for url in urls:
             self.assertTrue(self.client.get(url).get_json()["success"], url)
-        changes = [("post", "/api/save-transaction", {"name": "A", "amount": 5}),
+        changes = [("post", "/api/save-transaction", {"name": "A", "amount": 5, "payment_type": "debit", "date": "2026-01-02", "time": "10:00"}),
                    ("put", "/api/account", {"name": "Someone"}),
                    ("put", "/api/user-settings/savings-goal", {"monthly_target": 100}),
                    ("post", "/api/create-group", {"name": "Trip"}),
@@ -68,6 +79,28 @@ class DemoTests(unittest.TestCase):
         for method, url, body in changes:
             self.assertTrue(getattr(self.client, method)(url, json=body).get_json()["success"], url)
         self.real.collection.assert_not_called()
+
+    def test_bad_entries_are_refused(self):
+        good = {"name": "A", "amount": "5", "payment_type": "debit", "date": "2026-01-02", "time": "10:00"}
+        bad = [{"amount": "nan"}, {"amount": -5}, {"amount": ""}, {"date": ""}, {"time": ""}, {"payment_type": "x"}]
+        for change in bad:
+            rows = {"transactions": [good, dict(good, **change)]}
+            self.assertFalse(self.client.post("/api/save-transactions-bulk", json=rows).get_json()["success"], change)
+        names = [t["name"] for t in self.client.get("/api/transactions").get_json()["transactions"]]
+        self.assertNotIn("A", names)  # the good one in the same batch was not saved either
+
+    def test_entry_can_move_between_in_and_out(self):
+        first = self.client.get("/api/transactions").get_json()["transactions"][0]
+        before = self.client.get("/api/dashboard-data").get_json()["data"]
+        flipped = dict(first, payment_type="credit" if first["payment_type"] == "debit" else "debit")
+        self.assertTrue(self.client.put(f"/api/transaction/{first['id']}", json=flipped).get_json()["success"])
+        after = self.client.get("/api/dashboard-data").get_json()["data"]
+        self.assertEqual(after["transaction_count"], before["transaction_count"])
+        self.assertEqual(abs(after["balance"] - before["balance"]), 2 * first["amount"])
+
+    def test_demo_link_only_opens_our_pages(self):
+        for target, expected in [("/group", "/group"), ("https://evil.example", "/dashboard"), ("//evil.example", "/dashboard")]:
+            self.assertEqual(self.client.get("/demo", query_string={"to": target}).location, expected)
 
     def test_visitors_do_not_share_changes(self):
         other = finapp.app.test_client()

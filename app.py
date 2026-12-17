@@ -41,6 +41,7 @@ app = Flask(__name__, template_folder='templates', static_folder='static')
 # Use environment variable for secret key in production
 app.secret_key = os.getenv('SECRET_KEY', 'finanalyzer_secret_key_2024')
 app.config['MAX_CONTENT_LENGTH'] = 12 * 1024 * 1024  # one screenshot per request
+app.config['SESSION_COOKIE_SAMESITE'] = 'Lax'
 
 # ── Firebase ──────────────────────────────────────────────────────────────────
 load_dotenv()
@@ -467,7 +468,9 @@ def start_demo():
         session['demo_id']    = secrets.token_hex(16)
         session['user_email'] = demo_store.DEMO_EMAIL
         session['user_name']  = demo_store.DEMO_NAME
-    return redirect(url_for('dashboard'))
+    target = request.args.get('to', '')
+    # Only our own pages, so this link cannot send people to another site
+    return redirect(target if target in ('/upload', '/analytics', '/history', '/group', '/settings') else '/dashboard')
 
 @app.route('/logout')
 def logout():
@@ -809,101 +812,80 @@ def upload_transaction():
         return jsonify({'success': False, 'message': str(e)})
 
 
-@app.route('/api/save-transaction', methods=['POST'])
-@login_required
-def save_transaction():
+def parse_entry(data):
+    """Check an entry from the browser. Raises ValueError with a message that is safe to show."""
     try:
-        data       = request.get_json(silent=True) or {}
-        user_email = session.get('user_email')
-        # Parse date and time together to create a proper datetime
-        date_str = data.get('date', datetime.now().strftime('%Y-%m-%d'))
-        time_str = data.get('time', datetime.now().strftime('%H:%M'))
-        
-        try:
-            # Combine date and time into a single datetime object
-            datetime_str = f"{date_str} {time_str}"
-            transaction_datetime = datetime.strptime(datetime_str, '%Y-%m-%d %H:%M')
-            # Make it timezone-aware as IST (UTC+5:30)
-            from datetime import timezone, timedelta
-            ist = timezone(timedelta(hours=5, minutes=30))
-            transaction_datetime = transaction_datetime.replace(tzinfo=ist)
-        except Exception:
-            from datetime import timezone, timedelta
-            ist = timezone(timedelta(hours=5, minutes=30))
-            transaction_datetime = datetime.now(ist)
-        
-        tx = {
-            'submitted_by': user_email,
-            'name'        : data.get('name', ''),
-            'amount'      : float(data.get('amount', 0)),
-            'payment_type': data.get('payment_type', 'debit'),
-            'payee_type'  : data.get('payee_type', 'Other'),
-            'date'        : transaction_datetime,
-            'time'        : time_str,
-            'created_at'  : datetime.now(),
-        }
-        if db:
-            (credit_collection if tx['payment_type'] == 'credit' else debit_collection).add(tx)
-        return jsonify({'success': True, 'message': 'Transaction saved.'})
-    except Exception as e:
-        return jsonify({'success': False, 'message': str(e)})
+        amount = round(float(data.get('amount')), 2)
+    except (TypeError, ValueError):
+        amount = 0
+    if not 0 < amount < 1e9:  # also rejects "nan" and "inf"
+        raise ValueError('Enter an amount above zero.')
+    try:
+        when = datetime.strptime(f"{data.get('date')} {data.get('time')}", '%Y-%m-%d %H:%M')
+    except ValueError:
+        raise ValueError('Enter the date and time of the payment.')
+    kind, category = data.get('payment_type'), data.get('payee_type')
+    if kind not in ('credit', 'debit'):
+        raise ValueError('Choose money in or money out.')
+    return {
+        'name'        : str(data.get('name') or '').strip()[:120] or 'Unknown',
+        'amount'      : amount,
+        'payment_type': kind,
+        'payee_type'  : category if category in ledger.CATEGORIES else 'Other',
+        'date'        : when.replace(tzinfo=ledger.IST),
+        'time'        : when.strftime('%H:%M'),
+    }
+
+
+def collection_for(payment_type):
+    return credit_collection if payment_type == 'credit' else debit_collection
 
 
 @app.route('/api/save-transactions-bulk', methods=['POST'])
 @login_required
 def save_transactions_bulk():
-    """Save multiple transactions at once"""
+    """Save one or more entries. Nothing is saved if any of them has a problem."""
+    rows = (request.get_json(silent=True) or {}).get('transactions') or []
+    if not 0 < len(rows) <= 50:
+        return jsonify({'success': False, 'message': 'Add between 1 and 50 entries at a time.'})
+    if not db:
+        return jsonify({'success': False, 'message': 'Database not available.'})
+    entries = []
+    for number, row in enumerate(rows, 1):
+        try:
+            entries.append(parse_entry(row))
+        except ValueError as e:
+            return jsonify({'success': False, 'message': f'Entry {number}: {e}' if len(rows) > 1 else str(e)})
+    saved = 0
     try:
-        data = request.get_json(silent=True) or {}
-        transactions = data.get('transactions', [])
-        user_email = session.get('user_email')
-        
-        if not transactions:
-            return jsonify({'success': False, 'message': 'No transactions provided'})
-        
-        if not db:
-            return jsonify({'success': False, 'message': 'Database not available'})
-        
-        saved_count = 0
-        from datetime import timezone, timedelta
-        ist = timezone(timedelta(hours=5, minutes=30))
-        
-        for tx_data in transactions:
-            try:
-                # Parse date and time
-                date_str = tx_data.get('date', datetime.now().strftime('%Y-%m-%d'))
-                time_str = tx_data.get('time', datetime.now().strftime('%H:%M'))
-                
-                try:
-                    datetime_str = f"{date_str} {time_str}"
-                    transaction_datetime = datetime.strptime(datetime_str, '%Y-%m-%d %H:%M')
-                    transaction_datetime = transaction_datetime.replace(tzinfo=ist)
-                except Exception:
-                    transaction_datetime = datetime.now(ist)
-                
-                tx = {
-                    'submitted_by': user_email,
-                    'name'        : tx_data.get('name', ''),
-                    'amount'      : float(tx_data.get('amount', 0)),
-                    'payment_type': tx_data.get('payment_type', 'debit'),
-                    'payee_type'  : tx_data.get('payee_type', 'Other'),
-                    'date'        : transaction_datetime,
-                    'time'        : time_str,
-                    'created_at'  : datetime.now(),
-                }
-                
-                (credit_collection if tx['payment_type'] == 'credit' else debit_collection).add(tx)
-                saved_count += 1
-            except Exception as e:
-                continue
-        
-        return jsonify({
-            'success': True,
-            'message': f'{saved_count} transactions saved successfully',
-            'saved_count': saved_count
-        })
+        for entry in entries:
+            collection_for(entry['payment_type']).add(
+                dict(entry, submitted_by=session['user_email'], created_at=datetime.now(ledger.IST)))
+            saved += 1
     except Exception as e:
+        print(f"Saving entries failed: {type(e).__name__}")
+        return jsonify({'success': False, 'saved_count': saved,
+                        'message': f'Only {saved} of {len(entries)} were saved. Please try the rest again.'})
+    return jsonify({'success': True, 'saved_count': saved,
+                    'message': f"{saved} {'entry' if saved == 1 else 'entries'} saved."})
+
+
+@app.route('/api/save-transaction', methods=['POST'])
+@login_required
+def save_transaction():
+    if not db:
+        return jsonify({'success': False, 'message': 'Database not available.'})
+    try:
+        entry = parse_entry(request.get_json(silent=True) or {})
+    except ValueError as e:
         return jsonify({'success': False, 'message': str(e)})
+    try:
+        collection_for(entry['payment_type']).add(
+            dict(entry, submitted_by=session['user_email'], created_at=datetime.now(ledger.IST)))
+    except Exception as e:
+        print(f"Saving an entry failed: {type(e).__name__}")
+        return jsonify({'success': False, 'message': 'Could not save. Please try again.'})
+    return jsonify({'success': True, 'message': 'Entry saved.'})
 
 
 def load_transactions(email):
@@ -1012,106 +994,35 @@ def delete_all_entries():
 @app.route('/api/transaction/<transaction_id>', methods=['DELETE', 'PUT'])
 @login_required
 def manage_transaction(transaction_id):
-    """Delete or update a transaction"""
+    """Change or delete one of this person's own entries."""
+    if not db:
+        return jsonify({'success': False, 'message': 'Database not available.'})
     try:
-        user_email = session.get('user_email')
-        if not db:
-            return jsonify({'success': False, 'message': 'Database not available.'})
-        
+        for kind in ('credit', 'debit'):
+            reference = collection_for(kind).document(transaction_id)
+            doc = reference.get()
+            if doc.exists and doc.to_dict().get('submitted_by') == session['user_email']:
+                break
+        else:
+            return jsonify({'success': False, 'message': 'That entry was not found.'})
+
         if request.method == 'DELETE':
-            # Try to find and delete from credit collection
-            try:
-                doc = credit_collection.document(transaction_id).get()
-                if doc.exists and doc.to_dict().get('submitted_by') == user_email:
-                    credit_collection.document(transaction_id).delete()
-                    return jsonify({'success': True, 'message': 'Transaction deleted'})
-            except Exception:
-                pass
-            
-            # Try to find and delete from debit collection
-            try:
-                doc = debit_collection.document(transaction_id).get()
-                if doc.exists and doc.to_dict().get('submitted_by') == user_email:
-                    debit_collection.document(transaction_id).delete()
-                    return jsonify({'success': True, 'message': 'Transaction deleted'})
-            except Exception:
-                pass
-            
-            return jsonify({'success': False, 'message': 'Transaction not found or unauthorized'})
-        
-        elif request.method == 'PUT':
-            data = request.get_json(silent=True) or {}
-            
-            # Parse date and time
-            date_str = data.get('date', datetime.now().strftime('%Y-%m-%d'))
-            time_str = data.get('time', datetime.now().strftime('%H:%M'))
-            
-            try:
-                datetime_str = f"{date_str} {time_str}"
-                transaction_datetime = datetime.strptime(datetime_str, '%Y-%m-%d %H:%M')
-                # Make it timezone-aware as IST (UTC+5:30)
-                from datetime import timezone, timedelta
-                ist = timezone(timedelta(hours=5, minutes=30))
-                transaction_datetime = transaction_datetime.replace(tzinfo=ist)
-            except Exception:
-                from datetime import timezone, timedelta
-                ist = timezone(timedelta(hours=5, minutes=30))
-                transaction_datetime = datetime.now(ist)
-            
-            update_data = {
-                'name': data.get('name', ''),
-                'amount': float(data.get('amount', 0)),
-                'payment_type': data.get('payment_type', 'debit'),
-                'payee_type': data.get('payee_type', 'Other'),
-                'date': transaction_datetime,
-                'time': time_str,
-            }
-            
-            old_type = None
-            new_type = data.get('payment_type', 'debit')
-            
-            # Find the transaction in credit collection
-            try:
-                doc = credit_collection.document(transaction_id).get()
-                if doc.exists and doc.to_dict().get('submitted_by') == user_email:
-                    old_type = 'credit'
-                    if new_type == 'credit':
-                        # Update in same collection
-                        credit_collection.document(transaction_id).update(update_data)
-                        return jsonify({'success': True, 'message': 'Transaction updated'})
-                    else:
-                        # Move to debit collection
-                        update_data['submitted_by'] = user_email
-                        update_data['created_at'] = doc.to_dict().get('created_at', datetime.now())
-                        debit_collection.add(update_data)
-                        credit_collection.document(transaction_id).delete()
-                        return jsonify({'success': True, 'message': 'Transaction updated'})
-            except Exception:
-                pass
-            
-            # Find the transaction in debit collection
-            try:
-                doc = debit_collection.document(transaction_id).get()
-                if doc.exists and doc.to_dict().get('submitted_by') == user_email:
-                    old_type = 'debit'
-                    if new_type == 'debit':
-                        # Update in same collection
-                        debit_collection.document(transaction_id).update(update_data)
-                        return jsonify({'success': True, 'message': 'Transaction updated'})
-                    else:
-                        # Move to credit collection
-                        update_data['submitted_by'] = user_email
-                        update_data['created_at'] = doc.to_dict().get('created_at', datetime.now())
-                        credit_collection.add(update_data)
-                        debit_collection.document(transaction_id).delete()
-                        return jsonify({'success': True, 'message': 'Transaction updated'})
-            except Exception:
-                pass
-            
-            return jsonify({'success': False, 'message': 'Transaction not found or unauthorized'})
-            
-    except Exception as e:
+            reference.delete()
+            return jsonify({'success': True, 'message': 'Entry deleted.'})
+
+        entry = parse_entry(request.get_json(silent=True) or {})
+        if entry['payment_type'] == kind:
+            reference.update(entry)
+        else:
+            # Money in and money out are separate collections, so the entry has to move
+            collection_for(entry['payment_type']).add({**doc.to_dict(), **entry})
+            reference.delete()
+        return jsonify({'success': True, 'message': 'Entry updated.'})
+    except ValueError as e:
         return jsonify({'success': False, 'message': str(e)})
+    except Exception as e:
+        print(f"Changing an entry failed: {type(e).__name__}")
+        return jsonify({'success': False, 'message': 'Could not change that entry. Please try again.'})
 
 
 # ═════════════════════════════ GROUP API ══════════════════════════════════════
@@ -1133,6 +1044,10 @@ def get_all_groups():
         for doc in all_groups:
             group_data = doc.to_dict()
             
+            if group_data.get('is_archived') and group_data.get('admin_email') == user_email:
+                user_groups.append({'id': doc.id, 'name': group_data.get('name'), 'type': group_data.get('type'),
+                                    'color': group_data.get('color'), 'archived': True, 'members': []})
+                continue
             mine = next((m for m in group_data.get('members', []) if m.get('email') == user_email), None)
             is_member = mine is not None
             if is_member and mine.get('status') == 'pending' and not group_data.get('is_archived', False):
@@ -1215,13 +1130,13 @@ def create_group():
         
         group = {
             # Basic info
-            'name': data.get('name', 'Untitled Group'),
+            'name': str(data.get('name') or '').strip()[:80] or 'Untitled group',
             'description': data.get('description', ''),
             'type': data.get('type', 'Other'),  # Family, Friends, Roommates, Trip, Project, Other
             
             # Visual customization
             'avatar': data.get('avatar', ''),  # URL or base64
-            'color': data.get('color', '#6366f1'),  # Hex color
+            'color': data.get('color', '#1b2a6b'),  # Hex color
             
             # Settings
             'currency': data.get('currency', 'INR'),
@@ -1263,7 +1178,7 @@ def create_group():
             doc_ref = groups_collection.add(group)
             group['id'] = doc_ref[1].id
             
-        return jsonify({'success': True, 'group': group, 'message': 'Group created successfully!'})
+        return jsonify({'success': True, 'group': group, 'message': 'Group created.'})
     except Exception as e:
         return jsonify({'success': False, 'message': str(e)})
 
@@ -1356,7 +1271,7 @@ def archive_group(group_id):
             'updated_at': datetime.now()
         })
         
-        return jsonify({'success': True, 'message': f"Group {'archived' if is_archived else 'unarchived'} successfully"})
+        return jsonify({'success': True, 'message': 'Group put away.' if is_archived else 'Group is back.'})
     except Exception as e:
         return jsonify({'success': False, 'message': str(e)})
 
@@ -1626,13 +1541,10 @@ def get_invite_link(group_id):
             return jsonify({'success': False, 'message': 'You are not a member of this group'})
         
         invite_code = group_data.get('invite_code')
-        base_url = request.host_url.rstrip('/')
-        invite_link = f"{base_url}/group/join?code={invite_code}"
         
         return jsonify({
             'success': True,
             'invite_code': invite_code,
-            'invite_link': invite_link,
             'group_name': group_data.get('name')
         })
     except Exception as e:
@@ -1697,7 +1609,7 @@ def invite_by_email(group_id):
 
 Your invite code: {invite_code}
 
-Go to the Groups page and enter this code to join.
+On the Groups page, choose "Join with a code" and enter it.
 
 - FinAnalyzer Team"""
             
@@ -1737,7 +1649,7 @@ def join_group():
     """Join group via invite code with auto-approve support"""
     try:
         data = request.get_json(silent=True) or {}
-        invite_code = data.get('invite_code')
+        invite_code = str(data.get('invite_code') or '').strip().upper()
         user_email = session.get('user_email')
         user_name = session.get('user_name', user_email.split('@')[0])
         
@@ -1866,7 +1778,9 @@ def update_savings_goal():
         user_email = session.get('user_email')
         data = request.get_json(silent=True) or {}
         
-        monthly_target = float(data.get('monthly_target', 0))
+        monthly_target = float(data.get('monthly_target') or 0)
+        if not 0 < monthly_target < 1e9:
+            return jsonify({'success': False, 'message': 'Enter an amount above zero.'})
         enabled = data.get('enabled', True)
         
         if not db:
@@ -1882,7 +1796,7 @@ def update_savings_goal():
             'updated_at': datetime.now()
         }, merge=True)
         
-        return jsonify({'success': True, 'message': 'Savings goal updated'})
+        return jsonify({'success': True, 'message': 'Savings goal saved.'})
     except Exception as e:
         return jsonify({'success': False, 'message': str(e)})
 
@@ -1895,11 +1809,15 @@ def add_spending_alert():
         user_email = session.get('user_email')
         data = request.get_json(silent=True) or {}
         
+        limit = float(data.get('limit') or 0)
+        if not 0 < limit < 1e9:
+            return jsonify({'success': False, 'message': 'Enter a limit above zero.'})
+
         alert = {
             'id': secrets.token_hex(8),
             'name': data.get('name', 'Alert'),
             'type': data.get('type', 'monthly'),  # daily, weekly, monthly
-            'limit': float(data.get('limit', 0)),
+            'limit': limit,
             'category': data.get('category', 'all'),  # all or specific category
             'enabled': True,
             'created_at': datetime.now()
@@ -1924,7 +1842,7 @@ def add_spending_alert():
             'updated_at': datetime.now()
         }, merge=True)
         
-        return jsonify({'success': True, 'message': 'Alert added', 'alert': alert})
+        return jsonify({'success': True, 'message': 'Limit added.', 'alert': alert})
     except Exception as e:
         return jsonify({'success': False, 'message': str(e)})
 
@@ -1956,7 +1874,7 @@ def delete_spending_alert(alert_id):
             'updated_at': datetime.now()
         })
         
-        return jsonify({'success': True, 'message': 'Alert deleted'})
+        return jsonify({'success': True, 'message': 'Limit removed.'})
     except Exception as e:
         return jsonify({'success': False, 'message': str(e)})
 
@@ -1991,7 +1909,7 @@ def toggle_spending_alert(alert_id):
             'updated_at': datetime.now()
         })
         
-        return jsonify({'success': True, 'message': 'Alert toggled'})
+        return jsonify({'success': True, 'message': 'Limit updated.'})
     except Exception as e:
         return jsonify({'success': False, 'message': str(e)})
 
@@ -1999,199 +1917,17 @@ def toggle_spending_alert(alert_id):
 @app.route('/api/dashboard-alerts', methods=['GET'])
 @login_required
 def get_dashboard_alerts():
-    """Get active alerts and savings progress for dashboard"""
+    """Savings progress this month, and the spending limits that have been reached."""
+    if not db:
+        return jsonify({'success': False, 'message': 'Database not available'})
     try:
-        user_email = session.get('user_email')
-        
-        if not db:
-            return jsonify({'success': False, 'message': 'Database not available'})
-        
-        # Get user settings
-        settings_ref = user_settings_collection.document(user_email)
-        settings_doc = settings_ref.get()
-        
-        if not settings_doc.exists:
-            return jsonify({
-                'success': True,
-                'savings_progress': None,
-                'triggered_alerts': [],
-                'has_income': False
-            })
-        
-        settings = settings_doc.to_dict()
-        
-        # Get current date ranges
-        from datetime import timezone, timedelta
-        ist = timezone(timedelta(hours=5, minutes=30))
-        now = datetime.now(ist)
-        
-        # Month start
-        month_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
-        
-        # Week start (Monday)
-        week_start = now - timedelta(days=now.weekday())
-        week_start = week_start.replace(hour=0, minute=0, second=0, microsecond=0)
-        
-        # Day start
-        day_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
-        
-        # Year start
-        year_start = now.replace(month=1, day=1, hour=0, minute=0, second=0, microsecond=0)
-        
-        # Get transactions
-        credit_docs = credit_collection.where(filter=FieldFilter('submitted_by', '==', user_email)).get()
-        debit_docs = debit_collection.where(filter=FieldFilter('submitted_by', '==', user_email)).get()
-        
-        # Calculate totals for different periods
-        month_income = 0
-        month_expenses = 0
-        week_income = 0
-        week_expenses = 0
-        day_income = 0
-        day_expenses = 0
-        year_income = 0
-        year_expenses = 0
-        
-        month_category_expenses = {}
-        week_category_expenses = {}
-        day_category_expenses = {}
-        year_category_expenses = {}
-        
-        month_category_income = {}
-        week_category_income = {}
-        day_category_income = {}
-        year_category_income = {}
-        
-        # Process credits (income)
-        for doc in credit_docs:
-            t = doc.to_dict()
-            t_date = t.get('date')
-            if isinstance(t_date, datetime):
-                amount = float(t.get('amount', 0))
-                category = t.get('payee_type', 'Other')
-                
-                if t_date >= month_start:
-                    month_income += amount
-                    month_category_income[category] = month_category_income.get(category, 0) + amount
-                if t_date >= week_start:
-                    week_income += amount
-                    week_category_income[category] = week_category_income.get(category, 0) + amount
-                if t_date >= day_start:
-                    day_income += amount
-                    day_category_income[category] = day_category_income.get(category, 0) + amount
-                if t_date >= year_start:
-                    year_income += amount
-                    year_category_income[category] = year_category_income.get(category, 0) + amount
-        
-        # Process debits (expenses)
-        for doc in debit_docs:
-            t = doc.to_dict()
-            t_date = t.get('date')
-            if isinstance(t_date, datetime):
-                amount = float(t.get('amount', 0))
-                category = t.get('payee_type', 'Other')
-                
-                # Monthly
-                if t_date >= month_start:
-                    month_expenses += amount
-                    month_category_expenses[category] = month_category_expenses.get(category, 0) + amount
-                
-                # Weekly
-                if t_date >= week_start:
-                    week_expenses += amount
-                    week_category_expenses[category] = week_category_expenses.get(category, 0) + amount
-                
-                # Daily
-                if t_date >= day_start:
-                    day_expenses += amount
-                    day_category_expenses[category] = day_category_expenses.get(category, 0) + amount
-                
-                # Yearly
-                if t_date >= year_start:
-                    year_expenses += amount
-                    year_category_expenses[category] = year_category_expenses.get(category, 0) + amount
-        
-        # Calculate savings progress (only if user has income)
-        savings_progress = None
-        has_income = month_income > 0
-        
-        savings_goal = settings.get('savings_goal', {})
-        if savings_goal.get('enabled') and has_income:
-            target = savings_goal.get('monthly_target', 0)
-            current_savings = month_income - month_expenses
-            percentage = (current_savings / target * 100) if target > 0 else 0
-            
-            savings_progress = {
-                'target': target,
-                'current': current_savings,
-                'income': month_income,
-                'expenses': month_expenses,
-                'percentage': percentage,
-                'remaining': max(target - current_savings, 0),
-                'status': 'achieved' if current_savings >= target else ('negative' if current_savings < 0 else 'in_progress')
-            }
-        
-        # Check spending alerts (debit only)
-        triggered_alerts = []
-        spending_alerts = settings.get('spending_alerts', [])
-        
-        # Track seen alerts by unique combination to prevent duplicates
-        seen_alerts = set()
-        
-        for alert in spending_alerts:
-            if not alert.get('enabled', True):
-                continue
-            
-            alert_type = alert.get('type', 'monthly')
-            limit = alert.get('limit', 0)
-            category = alert.get('category', 'all')
-            transaction_type = alert.get('transaction_type', 'debit')
-            alert_name = alert.get('name', 'Alert')
-            
-            # Only process debit (spending) alerts
-            if transaction_type != 'debit':
-                continue
-            
-            # Create unique key to detect duplicates
-            alert_key = f"{alert_name}|{alert_type}|{category}|{limit}"
-            if alert_key in seen_alerts:
-                continue
-            
-            # Calculate spending for alert period
-            amount = 0
-            if alert_type == 'daily':
-                amount = day_expenses if category == 'all' else day_category_expenses.get(category, 0)
-            elif alert_type == 'weekly':
-                amount = week_expenses if category == 'all' else week_category_expenses.get(category, 0)
-            elif alert_type == 'monthly':
-                amount = month_expenses if category == 'all' else month_category_expenses.get(category, 0)
-            elif alert_type == 'yearly':
-                amount = year_expenses if category == 'all' else year_category_expenses.get(category, 0)
-            
-            # Trigger if spending >= limit
-            if amount >= limit:
-                seen_alerts.add(alert_key)
-                triggered_alerts.append({
-                    'id': alert.get('id'),
-                    'name': alert_name,
-                    'type': alert_type,
-                    'limit': limit,
-                    'current': amount,
-                    'category': category,
-                    'transaction_type': 'debit',
-                    'percentage': (amount / limit * 100) if limit > 0 else 0
-                })
-        
-        return jsonify({
-            'success': True,
-            'savings_progress': savings_progress,
-            'triggered_alerts': triggered_alerts,
-            'has_income': has_income
-        })
+        doc = user_settings_collection.document(session['user_email']).get()
+        settings = doc.to_dict() if doc.exists else {}
+        progress, reached, has_income = ledger.check_goals(load_transactions(session['user_email']), settings)
+        return jsonify({'success': True, 'savings_progress': progress, 'triggered_alerts': reached, 'has_income': has_income})
     except Exception as e:
-        import traceback
-        traceback.print_exc()
-        return jsonify({'success': False, 'message': str(e)})
+        print(f"Checking limits failed: {type(e).__name__}")
+        return jsonify({'success': False, 'message': 'Could not check your limits.'})
 
 
 @app.route('/api/send-savings-email', methods=['POST'])

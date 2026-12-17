@@ -82,3 +82,44 @@ def summarise(transactions, now=None, months=6, recent=8):
         "month_categories": dict(sorted(categories[keys[-1]].items(), key=lambda item: -item[1])),
         "recent_transactions": entries[-recent:][::-1],
     }
+
+
+def check_goals(transactions, settings, now=None):
+    """Return (savings progress or None, limits that have been reached, whether money came in this month)."""
+    now = now or datetime.now(IST)
+    starts = {
+        "daily": now, "weekly": now - timedelta(days=now.weekday()),
+        "monthly": now.replace(day=1), "yearly": now.replace(month=1, day=1),
+    }
+    today = now.strftime("%Y-%m-%d")
+
+    def total(kind, period, category="all"):
+        start = starts.get(period, starts["monthly"]).strftime("%Y-%m-%d")
+        return round(sum(
+            t["amount"] for t in transactions
+            if t["payment_type"] == kind and start <= t["date"] <= today and category in ("all", t["payee_type"])
+        ), 2)
+
+    income, expenses = total("credit", "monthly"), total("debit", "monthly")
+    goal, progress = settings.get("savings_goal") or {}, None
+    target = goal.get("monthly_target") or 0
+    if goal.get("enabled") and target > 0 and income > 0:
+        kept = round(income - expenses, 2)
+        progress = {
+            "target": target, "current": kept, "income": income, "expenses": expenses,
+            "percentage": kept / target * 100, "remaining": max(target - kept, 0),
+            "status": "achieved" if kept >= target else "negative" if kept < 0 else "in_progress",
+        }
+
+    reached = []
+    for alert in settings.get("spending_alerts") or []:
+        limit, period = alert.get("limit") or 0, alert.get("type", "monthly")
+        category = alert.get("category", "all")
+        category = "Utilities" if category == "Bills" else category
+        spent = total("debit", period, category)
+        if alert.get("enabled", True) and limit > 0 and spent >= limit and alert.get("transaction_type", "debit") == "debit":
+            reached.append({
+                "id": alert.get("id"), "name": alert.get("name", "Limit"), "type": period, "limit": limit,
+                "current": spent, "category": category, "transaction_type": "debit", "percentage": spent / limit * 100,
+            })
+    return progress, reached, income > 0
