@@ -35,6 +35,7 @@ import ledger
 import notifications
 import payees
 import planner
+import prepay
 import push
 from receipt_methods import available_methods, extract_transaction_details
 
@@ -433,7 +434,7 @@ def start_demo():
         session['user_name']  = demo_store.DEMO_NAME
     target = request.args.get('to', '')
     # Only our own pages, so this link cannot send people to another site
-    return redirect(target if target in ('/upload', '/analytics', '/plan', '/map', '/history', '/group', '/settings') else '/dashboard')
+    return redirect(target if target in ('/pay', '/upload', '/analytics', '/plan', '/map', '/history', '/group', '/settings') else '/dashboard')
 
 @app.route('/logout')
 def logout():
@@ -450,6 +451,11 @@ def dashboard():
 @app.route('/group-dashboard')
 def group_dashboard():
     return redirect(url_for('group'))
+
+@app.route('/pay')
+@login_required
+def pay_page():
+    return render_template('pay.html', user_name=session.get('user_name'), active_page='pay')
 
 @app.route('/upload')
 @login_required
@@ -820,6 +826,8 @@ def parse_entry(data):
     }
     if 'utr' in data:  # an edit that does not mention it must not erase it
         entry['utr'] = payees.clean_utr(data['utr'])
+    if data.get('upi_id'):
+        entry['upi_id'] = prepay.clean_upi_id(data['upi_id'])
     return entry
 
 
@@ -876,6 +884,7 @@ def save_entries(rows):
         return jsonify({'success': False, 'saved_count': saved, 'message': message})
 
     message = f"{saved} {'entry' if saved == 1 else 'entries'} saved."
+    _pay_cache.pop(session.get('demo_id') or email, None)
     remembered = {entry['name']: entry['payee_type'] for row, entry in zip(rows, entries) if row.get('remember')}
     if remembered and not remember_categories(email, remembered):
         message += ' The category could not be remembered.'
@@ -898,6 +907,36 @@ def find_duplicates(entries, saved):
         else:
             result.append(None)
     return result
+
+
+_pay_cache = {}
+
+
+@app.route('/api/pay/check', methods=['POST'])
+@login_required
+def check_payment():
+    """Before someone pays: budget, limits, bills, and whether they have paid this UPI ID before."""
+    data = request.get_json(silent=True) or {}
+    try:
+        payee = {'upi_id': prepay.clean_upi_id(data.get('upi_id')), 'name': str(data.get('name') or '').strip()[:120],
+                 'mc': str(data.get('mc') or '')[:4], 'category': data.get('category') if data.get('category') in ledger.CATEGORIES else None}
+        amount = round(float(data.get('amount') or 0), 2)
+        if not payee['upi_id'] or not 0 <= amount < 1e9:
+            raise ValueError
+    except (TypeError, ValueError):
+        return jsonify({'success': False, 'message': 'Scan the QR again, or check the amount.'})
+    if not db:
+        return jsonify({'success': False, 'message': 'Database not available.'})
+    try:
+        # Asked again each time the amount changes, so keep the entries for a minute instead of reading them every time
+        who, now = session.get('demo_id') or session['user_email'], time.time()
+        for old in [key for key, (at, _) in list(_pay_cache.items()) if now - at > 60]:
+            _pay_cache.pop(old, None)
+        if who not in _pay_cache or not amount:
+            _pay_cache[who] = now, (load_transactions(session['user_email']), load_settings(session['user_email']))
+        return jsonify({'success': True, **prepay.check(payee, amount, *_pay_cache[who][1])})
+    except Exception as e:
+        return problem(e, 'The budget check is not working right now. You can still pay.')
 
 
 @app.route('/api/check-entries', methods=['POST'])

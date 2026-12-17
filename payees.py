@@ -65,7 +65,9 @@ def compare(new, old):
         # Different numbers mean different payments, unless one or two digits were misread
         misread = sum(a != b for a, b in zip(new_utr, old_utr)) <= 2
         return "maybe" if misread and minutes_apart(new, old) <= 1 else None
-    if payee_key(new["name"]) == payee_key(old["name"]) or minutes_apart(new, old) <= 1:
+    # A scanned payment is saved with the time PhonePe was opened, and the name in the QR can differ from the receipt
+    scanned = bool(new.get("upi_id")) != bool(old.get("upi_id"))
+    if payee_key(new["name"]) == payee_key(old["name"]) or minutes_apart(new, old) <= (5 if scanned else 1):
         return "maybe"
     return None
 

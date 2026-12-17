@@ -13,6 +13,9 @@ in-memory copy, so the demo never reads or writes the real database, sends email
 
 ## What it does
 
+- **Scan before you pay**: scan a shop's UPI QR and see, before paying, whether it fits your budget, limits and coming bills,
+  and whether you have paid that UPI ID before. PhonePe opens with the amount filled in. Press Paid afterwards to save it.
+  The app never touches the money or the UPI PIN, and the camera picture stays on the device
 - **Home**: totals, latest entries, this month against last month, savings goal and spending limits
 - **Add receipts**: read up to 10 screenshots at once, check every field, then save. Fields that cannot be read stay blank
 - **Categories that remember**: correct a payee once and later payments start with that category. No AI is used
@@ -34,6 +37,7 @@ in-memory copy, so the demo never reads or writes the real database, sends email
 
 - **Backend**: Flask, Firestore, Firebase Auth (password reset), PBKDF2 password hashing
 - **Receipt reading**: Tesseract, RapidOCR (ONNX) and optional Google Gemini. See "Receipt Reading Methods"
+- **QR reading**: the browser's BarcodeDetector, or [jsQR](https://github.com/cozmo/jsQR) (Apache 2.0) where it is missing
 - **Frontend**: Jinja2, plain CSS and JavaScript. The charts are written in HTML and CSS, without a chart library
 
 ### Deployment

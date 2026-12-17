@@ -18,6 +18,7 @@
         <nav class="tabs" aria-label="Main">
             {% for key, url, icon, name, hint in [
                 ('dashboard', '/dashboard', 'book', 'Home', 'This month and latest entries'),
+                ('pay', '/pay', 'scan', 'Scan and pay', 'Check your budget first'),
                 ('upload', '/upload', 'add', 'Add receipts', 'From screenshots or by hand'),
                 ('analytics', '/analytics', 'chart', 'Spending', 'Where your money goes'),
                 ('map', '/map', 'map', 'Money map', 'Who you pay most'),
@@ -43,14 +44,15 @@
     </main>
 </div>
 <nav class="phone-bar" aria-label="Main">
-    {% for key, url, icon, name in [('dashboard', '/dashboard', 'book', 'Home'), ('history', '/history', 'list', 'Entries'), ('upload', '/upload', 'add', 'Add'), ('analytics', '/analytics', 'chart', 'Spending')] %}
-    <a href="{{ url }}" {% if key == 'upload' %}class="add"{% endif %} {% if active_page == key %}aria-current="page"{% endif %}>{{ ui.icon(icon) }}{{ name }}</a>
+    {% for key, url, icon, name in [('dashboard', '/dashboard', 'book', 'Home'), ('history', '/history', 'list', 'Entries'), ('pay', '/pay', 'scan', 'Scan'), ('upload', '/upload', 'add', 'Add')] %}
+    <a href="{{ url }}" {% if key == 'pay' %}class="add"{% endif %} {% if active_page == key %}aria-current="page"{% endif %}>{{ ui.icon(icon) }}{{ name }}</a>
     {% endfor %}
-    <button type="button" id="moreButton" {% if active_page in ('map', 'plan', 'group', 'settings') %}aria-current="true"{% endif %}>{{ ui.icon('more') }}More</button>
+    <button type="button" id="moreButton" {% if active_page in ('analytics', 'map', 'plan', 'group', 'settings') %}aria-current="true"{% endif %}>{{ ui.icon('more') }}More</button>
 </nav>
 <div id="toasts" role="status"></div>
 <template id="guideContent">{{ ui.features() }}</template>
 <template id="moreContent"><div class="guide-list">
+    <a href="/analytics">{{ ui.icon('chart') }}<b>Spending</b><span>Where your money goes</span></a>
     <a href="/map">{{ ui.icon('map') }}<b>Money map</b><span>The people and shops you pay most</span></a>
     <a href="/plan">{{ ui.icon('plan') }}<b>Plan</b><span>Bills due, what you can spend today</span></a>
     <a href="/group">{{ ui.icon('people') }}<b>Groups</b><span>Family, flatmates, trips</span></a>

@@ -390,3 +390,17 @@ dialog::backdrop { background: rgb(13 19 48 / .6); }
   .book { display: block; }
   .sheet { box-shadow: none; }
 }
+
+/* ── Scan and pay ───────────────────────────────────────────────────────── */
+.pay { max-width: 34rem; display: grid; gap: var(--gap); }
+.viewfinder { position: relative; aspect-ratio: 1; max-height: 60vh; width: 100%; background: var(--cover-deep); overflow: hidden; }
+.viewfinder video { width: 100%; height: 100%; object-fit: cover; display: block; }
+.viewfinder i { position: absolute; inset: 14%; border: 3px solid var(--foil); }
+.pay-buttons { display: flex; flex-wrap: wrap; gap: .6rem; }
+.pay-buttons .btn { flex: 1 1 11rem; }
+input.pay-amount:not([type=checkbox]) { font-family: var(--print); font-size: 2rem; min-height: 4rem; }
+.checks { list-style: none; margin: 0; padding: 0; display: grid; gap: .5rem; }
+.checks li { display: grid; grid-template-columns: auto 1fr; gap: .6rem; padding: .6rem .8rem; border-left: 5px solid var(--in); background: var(--paper-shade); }
+.checks .careful { border-color: var(--foil); background: var(--warn-paper); }
+.checks .stop { border-color: var(--bad-text); color: var(--bad-text); background: var(--warn-paper); }
+#payId { overflow-wrap: anywhere; }

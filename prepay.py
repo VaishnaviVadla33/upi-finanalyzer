@@ -1,0 +1,118 @@
+"""What to tell someone before they pay: budget, bills and whether this payee looks familiar."""
+import re
+from datetime import datetime
+from statistics import median
+
+import ledger
+import planner
+from notifications import PERIODS, rupees
+from payees import payee_key, suggest_category
+from receipt_ocr import categorise
+
+LEVELS = ["ok", "careful", "stop"]
+UNUSUAL_TIMES, UNUSUAL_RUPEES = 3, 50
+
+# Merchant category codes printed inside shop QRs (ISO 18245)
+MERCHANT_CODES = {
+    "Food": {"5411", "5412", "5422", "5441", "5451", "5462", "5499", "5811", "5812", "5813", "5814"},
+    "Transport": {"4111", "4112", "4121", "4131", "4789", "5541", "5542", "5172", "7523"},
+    "Utilities": {"4812", "4814", "4816", "4899", "4900"},
+    "Entertainment": {"7829", "7832", "7841", "7922", "7929", "7991", "7996"},
+    "Shopping": {"5311", "5399", "5611", "5621", "5651", "5661", "5691", "5699", "5712", "5732", "5942", "5943", "5977"},
+}
+
+
+def clean_upi_id(value):
+    """Return a UPI ID such as shop@bank in small letters, "" when empty, or raise ValueError."""
+    upi_id = str(value or "").strip().lower()
+    if upi_id and not re.fullmatch(r"[a-z0-9._-]{1,100}@[a-z0-9.-]{2,64}", upi_id):
+        raise ValueError("That QR does not have a valid UPI ID.")
+    return upi_id
+
+
+def check(payee, amount, transactions, settings, now=None):
+    """
+    payee: {"upi_id", "name", "mc", "category"}; amount may be 0 while it is still being typed.
+    Returns the name and category to fill in, the most serious level, and messages with the most serious first.
+    """
+    now = now or datetime.now(ledger.IST)
+    today, messages = now.strftime("%Y-%m-%d"), []
+
+    def say(level, text, url=None):
+        messages.append({"level": level, "text": text, "url": url})
+
+    paid = [t for t in ledger.oldest_first(transactions) if t["payment_type"] == "debit"]
+    same_id = [t for t in paid if t["upi_id"] and t["upi_id"] == payee["upi_id"]]
+    name = payee["name"] or (same_id[-1]["name"] if same_id else "")
+    same_name = [t for t in paid if payee_key(name) and payee_key(t["name"]) == payee_key(name)]
+    category = payee["category"] or choose_category(name, payee, same_id, settings, paid)
+    before = [t for t in paid if t in same_id or t in same_name]
+
+    other_ids = {t["upi_id"] for t in same_name if t["upi_id"]} - {payee["upi_id"]}
+    if not before:
+        say("careful", "You have no earlier payment to this UPI ID here. Check the name in PhonePe before you enter your PIN.")
+    elif not same_id and other_ids:
+        say("careful", f"You paid {name} before with a different UPI ID. Shops do change QRs, but check that this one is theirs.")
+    if amount and before:
+        usual = median(t["amount"] for t in before[-10:])
+        count = f"{len(before)} time{'' if len(before) == 1 else 's'}"
+        if len(before) >= 3 and amount >= usual * UNUSUAL_TIMES and amount - usual >= UNUSUAL_RUPEES:
+            say("careful", f"You have paid here {count}, usually {rupees(usual)}. This is {amount / usual:.0f} times that.")
+        else:
+            say("ok", f"You have paid here {count}, usually {rupees(usual)}.")
+        again = next((t for t in reversed(before) if t["date"] == today and abs(t["amount"] - amount) < 0.005), None)
+        if again:
+            say("careful", f"You already saved {rupees(amount)} to {again['name']} today at {again['time']}.")
+    if amount:
+        check_budget(say, dict(payee, name=name or "This payment", category=category), amount, transactions, settings, now)
+
+    messages.sort(key=lambda m: -LEVELS.index(m["level"]))
+    return {"name": name, "category": category, "level": messages[0]["level"] if messages else "ok", "messages": messages}
+
+
+def choose_category(name, payee, same_id, settings, paid):
+    by_name = suggest_category(name, settings.get("category_rules"), paid)[0]
+    if by_name:
+        return by_name
+    if same_id:
+        return same_id[-1]["payee_type"]
+    by_code = next((category for category, codes in MERCHANT_CODES.items() if payee["mc"] in codes), None)
+    return by_code or categorise(name)
+
+
+def check_budget(say, payee, amount, transactions, settings, now):
+    """Work everything out twice, without and with this payment, so bills and limits follow the same rules as the Plan page."""
+    this = {"id": None, "name": payee["name"], "amount": amount, "payment_type": "debit", "payee_type": payee["category"],
+            "date": now.strftime("%Y-%m-%d"), "time": now.strftime("%H:%M"), "utr": "", "upi_id": payee["upi_id"]}
+    after = [*transactions, this]
+
+    limits = [limit for limit in ledger.limits_in_use(after, settings, now) if limit["category"] in ("all", payee["category"])]
+    for limit in limits:
+        period, left = PERIODS.get(limit["type"], "this month"), limit["limit"] - limit["current"]
+        if left < 0:
+            had = left + amount
+            say("stop", f"{limit['name']}: this goes {rupees(left)} over your {rupees(limit['limit'])} limit for {period}."
+                if had > 0 else f"{limit['name']}: you are already over your {rupees(limit['limit'])} limit for {period}.", "/settings#alerts")
+        else:
+            say("careful" if limit["percentage"] >= 80 else "ok", f"{limit['name']}: {rupees(left)} left for {period} after this.", "/settings#alerts")
+
+    plan, then = planner.make_plan(transactions, settings, now), planner.make_plan(after, settings, now)
+    safe, next_safe = plan["safe"], then["safe"]
+    if not safe["ready"]:
+        if not limits:
+            say("careful", "No budget is set, so this cannot be checked. Add the money you have for this month to get warnings.", "/plan")
+        return
+    usual = safe["source"] == "usual"
+    if next_safe["short"]:
+        over = f"{rupees(next_safe['short'])} {'more than you spend in a usual month' if usual else 'past the money you have this month, after bills and savings'}"
+        say("careful" if usual else "stop", f"{'You are already over. This' if safe['short'] else 'This'} takes you {over}.", "/plan")
+    elif next_safe["left"] < 0:
+        say("careful", f"This is {rupees(next_safe['left'])} more than {'you usually have' if usual else 'is safe'} for today. The month is still fine if you spend less after this.", "/plan")
+    else:
+        say("ok", f"{rupees(next_safe['left'])} left for today after this{', to match your usual month' if usual else ''}.", "/plan")
+
+    soon = [b for b in then["bills"] if not b["late"] and (datetime.fromisoformat(b["due"]).date() - now.date()).days <= 5]
+    if soon and payee_key(payee["name"]) != payee_key(soon[0]["name"]):
+        days = (datetime.fromisoformat(soon[0]["due"]).date() - now.date()).days
+        when = "today" if days == 0 else "tomorrow" if days == 1 else f"in {days} days"
+        say("ok", f"{soon[0]['name']} ({rupees(soon[0]['amount'])}) is due {when}.", "/plan")

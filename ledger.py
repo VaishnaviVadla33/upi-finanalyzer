@@ -32,6 +32,7 @@ def clean_transaction(doc_id, data, payment_type):
         "date": when.strftime("%Y-%m-%d") if when else "",
         "time": data.get("time") or (when.strftime("%H:%M") if when else ""),
         "utr": data.get("utr") or "",
+        "upi_id": data.get("upi_id") or "",
     }
 
 
