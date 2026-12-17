@@ -53,14 +53,15 @@ class Query:
         self._rows, self._filters = rows, filters
 
     def where(self, filter):
-        if filter.op_string != "==":
+        if filter.op_string not in ("==", "array_contains"):
             raise NotImplementedError(f"Demo mode cannot filter with {filter.op_string}")
         return Query(self._rows, (*self._filters, filter))
 
     def get(self):
         return [
             Snapshot(Document(self._rows, doc_id), data) for doc_id, data in list(self._rows.items())
-            if all(data.get(f.field_path) == f.value for f in self._filters)
+            if all(f.value in (data.get(f.field_path) or []) if f.op_string == "array_contains" else data.get(f.field_path) == f.value
+                   for f in self._filters)
         ]
 
     def stream(self):

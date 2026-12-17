@@ -239,6 +239,9 @@ byId('save').onclick = async event => {
         invalid[0].focus();
         return toast('Fill in the highlighted boxes first.', true);
     }
+    const unpaid = receipts.filter(r => r.data.status);
+    if (unpaid.length && !await ask('Add payments that did not go through?',
+        `${unpaid.map(r => `${r.data.name} (${r.data.status})`).join(', ')} would count as money spent. Remove ${unpaid.length === 1 ? 'it' : 'them'} from the list if the money is still in your account.`, 'Add anyway')) return;
     const entries = receipts.map(r => Object.fromEntries(FIELDS.map(name => [name, r.data[name] || (name === 'payee_type' ? 'Other' : '')])));
     const result = await send(event.target, '/api/save-transactions-bulk', 'POST', { transactions: entries.map((entry, i) => ({
         ...entry, allow_duplicate: Boolean(receipts[i].allowed),

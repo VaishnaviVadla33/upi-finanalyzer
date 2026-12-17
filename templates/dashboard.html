@@ -86,16 +86,8 @@
         <div class="wide" style="align-self:center"><a class="btn" href="/plan">${icon('plan')} See the plan</a></div>`);
     monthChart('trend', data.months);
     barList('categories', Object.entries(data.month_categories).map(([name, value]) => [categoryLabel(name), value]));
-})();
 
-(async () => {
-    const [status, saved] = await Promise.all([api('/api/dashboard-alerts'), api('/api/user-settings')]);
-    if (!status.success || !saved.success) {
-        ['goal', 'alerts'].forEach(id => fill(id, html`<p class="soft">Could not load this. Refresh the page to try again.</p>`));
-        return;
-    }
-    const goal = status.savings_progress;
-    const goalOn = saved.settings.savings_goal?.enabled;
+    const goal = data.savings_progress, goalOn = data.goal_on;
     fill('goal', goal ? html`<p><b class="num">${money(goal.current)}</b> kept of ${money(goal.target)}</p>
             <div class="meter ${goal.current < 0 ? 'over' : ''}"><i style="width:${Math.max(0, Math.min(100, goal.percentage))}%"></i></div>
             <p class="soft small">${goal.status === 'achieved' ? 'You are past this month’s goal.' : goal.current < 0 ? 'You have spent more than this month’s money.' : `${money(goal.remaining)} to go this month.`}</p>
@@ -104,10 +96,9 @@
         : html`<p class="soft">Choose an amount to keep each month.</p><br><a class="btn small" href="/settings#goal">Set a goal</a>`);
     if (byId('emailGoal')) byId('emailGoal').onclick = event => send(event.target, '/api/send-savings-email', 'POST', {});
 
-    const limits = (saved.settings.spending_alerts || []).filter(a => a.enabled !== false);
-    const over = status.triggered_alerts;
-    fill('alerts', !limits.length ? html`<p class="soft">Get a warning before spending runs away.</p><br><a class="btn small" href="/settings#alerts">Add a limit</a>`
-        : !over.length ? html`<p>You are within ${limits.length === 1 ? 'your limit' : `all ${limits.length} limits`}.</p>`
+    const limits = data.limit_count, over = data.triggered_alerts;
+    fill('alerts', !limits ? html`<p class="soft">Get a warning before spending runs away.</p><br><a class="btn small" href="/settings#alerts">Add a limit</a>`
+        : !over.length ? html`<p>You are within ${limits === 1 ? 'your limit' : `all ${limits} limits`}.</p>`
         : html`<ul class="note-list">${over.map(a => html`<li><b class="out">${a.name} is over its limit</b><br>
             <span class="soft">${money(a.current)} spent, ${a.type} limit ${money(a.limit)}</span></li>`)}</ul>`);
 })();

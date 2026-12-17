@@ -68,7 +68,7 @@ class DemoTests(unittest.TestCase):
 
     def test_demo_never_touches_the_real_database(self):
         urls = ["/api/dashboard-data", "/api/transactions", "/api/dashboard-alerts", "/api/user-settings",
-                "/api/groups", "/api/group/demo-flat", "/api/group-analytics/demo-flat", "/api/group-analytics/summary"]
+                "/api/groups", "/api/group/demo-flat", "/api/group-analytics/demo-flat"]
         for url in urls:
             self.assertTrue(self.client.get(url).get_json()["success"], url)
         changes = [("post", "/api/save-transaction", {"name": "A", "amount": 5, "payment_type": "debit", "date": "2026-01-02", "time": "10:00"}),
@@ -167,7 +167,7 @@ class RealAccountTests(unittest.TestCase):
                 "/api/group-analytics/demo-flat"]
         for url in urls:
             self.assertFalse(waiting.get(url).get_json()["success"], url)
-        self.assertEqual(waiting.get("/api/group-analytics/summary").get_json()["groups"], [])
+        self.assertEqual(waiting.get("/api/groups").get_json()["groups"][0]["members"], [])
         self.assertNotIn("invite_code", waiting.get("/api/groups").get_json()["groups"][0])
 
         approve = "/api/group/demo-flat/member/dev@demo.example/approve"

@@ -1,14 +1,18 @@
 """Receipt parsing tests. All names and numbers are made up."""
+import shutil
 import sys
 import unittest
 from datetime import datetime
+from io import BytesIO
 from pathlib import Path
+from unittest import mock
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageDraw, ImageFont
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+import receipt_methods  # noqa: E402
 import receipt_ocr as ocr  # noqa: E402
 
 
@@ -94,6 +98,30 @@ class BackgroundTests(unittest.TestCase):
             flat = np.asarray(ocr.flatten_background(Image.fromarray(pixels)))
             self.assertEqual(flat[0, 0], 255)
             self.assertLess(flat[10, 15], 30)
+
+
+class StatusTests(unittest.TestCase):
+    def test_words(self):
+        for text, expected in [("Transaction Successful\nPaid to", ""), ("Transaction Failed", "failed"), ("Payment is pending", "pending"),
+                               ("PaymentFailed", "failed"), ("Transaction Processing", "pending"), ("Paid to Pending Traders", "")]:
+            self.assertEqual(ocr.find_status(text), expected, text)
+
+    @mock.patch.object(ocr.pytesseract.pytesseract, "tesseract_cmd", shutil.which("tesseract") or "C:/Program Files/Tesseract-OCR/tesseract.exe")
+    @unittest.skipUnless(shutil.which("tesseract") or Path("C:/Program Files/Tesseract-OCR/tesseract.exe").exists(), "needs Tesseract")
+    def test_failed_receipt_is_pointed_out(self):
+        image = Image.open(Path(__file__).resolve().parent.parent / "static/img/sample-receipt.png").convert("RGB")
+        font = next((f for f in ("C:/Windows/Fonts/Nirmala.ttc", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf") if Path(f).exists()), None)
+        if not font:
+            self.skipTest("no font")
+        for word, colour in (("Failed", (190, 40, 40)), ("Pending", (200, 130, 20))):
+            canvas = ImageDraw.Draw(image)
+            canvas.rectangle((0, 0, 1080, 140), fill=colour)
+            canvas.text((60, 60), f"Transaction {word}", font=ImageFont.truetype(font, 48), fill="white")
+            file = BytesIO()
+            image.save(file, "PNG")
+            details = receipt_methods.extract_transaction_details(mock.Mock(stream=BytesIO(file.getvalue())))
+            self.assertEqual((details["status"], details["amount"]), (word.lower(), "1275"))
+            self.assertIn("Add it only if", details["note"])
 
 
 if __name__ == "__main__":

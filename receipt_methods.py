@@ -111,6 +111,9 @@ def extract_transaction_details(file, method="auto", allow_cloud=False):
         # Receipt contents are private, so log only the type of failure
         print(f"Receipt could not be read: {type(error).__name__}")
         details = receipt_ocr.empty_transaction()
+    if details["status"]:
+        details["note"] = (f"This payment {'failed' if details['status'] == 'failed' else 'is still pending'}. "
+                           "Add it only if the money left your account and has not come back.")
     if not details["payment_type"]:
         details["payment_type"] = "debit"  # the form needs a value, so ask the person to check it
         if "note" not in details:

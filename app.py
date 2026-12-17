@@ -3,14 +3,14 @@ from werkzeug.local import LocalProxy
 from PIL import Image
 import pytesseract
 import re
-import random
-import string
+import hmac
 import hashlib
 import secrets
 from datetime import datetime
 import os
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 import json                          # ← REQUIRED for load_firebase_config()
 import firebase_admin
 from firebase_admin import credentials, firestore, auth
@@ -19,13 +19,9 @@ from dotenv import load_dotenv
 from functools import wraps
 import smtplib
 from email.mime.text import MIMEText
-from email.mime.multipart import MIMEMultipart
-import ssl
 import certifi
 import requests
-import urllib3
 
-urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 os.environ['REQUESTS_CA_BUNDLE']               = certifi.where()
 os.environ['SSL_CERT_FILE']                    = certifi.where()
 os.environ['GRPC_DEFAULT_SSL_ROOTS_FILE_PATH'] = certifi.where()
@@ -42,16 +38,17 @@ import planner
 import push
 from receipt_methods import available_methods, extract_transaction_details
 
+load_dotenv()  # before anything below reads a setting
+
 app = Flask(__name__, template_folder='templates', static_folder='static')
 
-# Use environment variable for secret key in production
-app.secret_key = os.getenv('SECRET_KEY', 'finanalyzer_secret_key_2024')
+# Anyone who knows this key can sign in as anyone. Without one, use a random key: people sign in again after a restart
+app.secret_key = os.getenv('SECRET_KEY') or secrets.token_hex(32)
+app.config['SESSION_COOKIE_SECURE'] = bool(os.getenv('RENDER'))  # the live site is HTTPS only
 app.config['MAX_CONTENT_LENGTH'] = 12 * 1024 * 1024  # one screenshot per request
 app.config['SESSION_COOKIE_SAMESITE'] = 'Lax'
 
 # ── Firebase ──────────────────────────────────────────────────────────────────
-load_dotenv()
-
 try:
     # Method 1: Try Render Secret File first (production)
     secret_file_path = "/etc/secrets/FIREBASE_CREDENTIALS.json"
@@ -115,35 +112,6 @@ users_collection  = LocalProxy(lambda: current_store().collection('users'))
 user_settings_collection = LocalProxy(lambda: current_store().collection('user_settings'))
 notifications_collection = LocalProxy(lambda: current_store().collection('notifications'))
 
-if real_db:
-    # Auto-fix string dates on startup
-    def fix_string_dates():
-        """Convert string dates to datetime objects in existing transactions"""
-        try:
-            for collection_name, collection in [('credit_transactions', credit_collection), ('debit_transactions', debit_collection)]:
-                docs = collection.stream()
-                fixed_count = 0
-                for doc in docs:
-                    data = doc.to_dict()
-                    date_field = data.get('date')
-                    
-                    if isinstance(date_field, str):
-                        try:
-                            parsed_date = datetime.strptime(date_field, '%Y-%m-%d')
-                            collection.document(doc.id).update({'date': parsed_date})
-                            fixed_count += 1
-                        except Exception:
-                            pass
-                
-                if fixed_count > 0:
-                    pass
-        except Exception as e:
-            pass
-    
-    # Run migration in background
-    threading.Thread(target=fix_string_dates, daemon=True).start()
-
-# ── Firebase client config loader ─────────────────────────────────────────────
 def load_firebase_config():
     """
     Load Firebase CLIENT config from environment variables.
@@ -251,7 +219,7 @@ def verify_password(password: str, stored: str) -> bool:
             return False
         salt = stored[:32]
         h    = hashlib.pbkdf2_hmac('sha256', password.encode(), salt.encode(), 100_000)
-        return h.hex() == stored[32:]
+        return hmac.compare_digest(h.hex(), stored[32:])
     except Exception:
         return False
 
@@ -331,34 +299,64 @@ Keep tracking your finances with FinAnalyzer!
     
     return send_email_notification(user_email, subject, body)
 
-def send_alert_triggered_email(user_email, alert_data):
-    """Send spending alert email when limit is exceeded"""
-    subject = f"⚠️ Spending Alert: {alert_data['name']}"
-    
-    period_text = alert_data['type'].title()
-    category_text = alert_data['category'] if alert_data['category'] != 'all' else 'All Categories'
-    
-    body = f"""Hi there!
+# ── Errors and limits ─────────────────────────────────────────────────────────
+def problem(error, message='Something went wrong. Please try again.'):
+    """Log only the type of error: its text can hold private details, so it must not reach the page either."""
+    print(f"{request.method} {request.url_rule} failed: {type(error).__name__}")
+    return jsonify({'success': False, 'message': message})
 
-⚠️ Your spending alert has been triggered!
 
-Alert: {alert_data['name']}
-Period: {period_text}
-Category: {category_text}
+_attempts, _attempts_lock = {}, threading.Lock()
 
-💰 Spending Details:
-• Limit: ₹{alert_data['limit']:,.0f}
-• Current: ₹{alert_data['current']:,.0f}
-• Exceeded by: ₹{(alert_data['current'] - alert_data['limit']):,.0f}
-• Percentage: {alert_data['percentage']:.1f}%
 
-💡 Suggestion: Review your {category_text.lower()} spending and consider adjusting your budget.
+def too_many(action, who, limit, minutes):
+    """Count one attempt, and return True when there were too many. Kept in memory, so a restart clears it."""
+    now, key = time.time(), (action, who)
+    with _attempts_lock:
+        if len(_attempts) > 5000:
+            for old in [k for k, times in _attempts.items() if now - times[-1] > 3600]:
+                del _attempts[old]
+        recent = [at for at in _attempts.get(key, []) if now - at < minutes * 60]
+        _attempts[key] = recent + [now]
+        return len(recent) >= limit
 
-Stay on track with FinAnalyzer!
 
-- FinAnalyzer Team"""
-    
-    return send_email_notification(user_email, subject, body)
+def forget_attempts(action, who):
+    with _attempts_lock:
+        _attempts.pop((action, who), None)
+
+
+@app.errorhandler(404)
+@app.errorhandler(405)
+@app.errorhandler(500)
+def show_error(error):
+    message = 'Something went wrong. Please try again.' if error.code == 500 else 'That page was not found.'
+    if request.path.startswith('/api/'):
+        return jsonify({'success': False, 'message': message}), error.code
+    return render_template('error.html', message=message), error.code
+
+
+@app.after_request
+def add_headers(response):
+    response.headers['X-Content-Type-Options'] = 'nosniff'
+    response.headers['X-Frame-Options'] = 'DENY'
+    response.headers['Referrer-Policy'] = 'same-origin'  # reset links carry a code in their address
+    if request.path.startswith('/api/'):
+        response.headers['Cache-Control'] = 'no-store'
+    elif request.endpoint == 'static' and 'v' in request.args:
+        response.headers['Cache-Control'] = 'public, max-age=31536000, immutable'
+    return response
+
+
+@app.url_defaults
+def version_static_files(endpoint, values):
+    """Put each file's change time in its address, so browsers can keep it until it really changes."""
+    if endpoint == 'static' and 'filename' in values:
+        try:
+            values['v'] = int(os.path.getmtime(os.path.join(app.static_folder, values['filename'])))
+        except OSError:
+            pass
+
 
 # ── Auth decorator ────────────────────────────────────────────────────────────
 def login_required(f):
@@ -409,65 +407,8 @@ def service_worker():
 
 @app.route('/health')
 def health_check():
-    """Health check endpoint for deployment monitoring"""
-    try:
-        # Basic health checks
-        checks = {
-            'status': 'healthy',
-            'timestamp': datetime.now().isoformat(),
-            'tesseract': False,
-            'firebase': False,
-            'firebase_method': 'none',
-            'debug_info': {}
-        }
-        
-        # Check Tesseract
-        try:
-            version = pytesseract.get_tesseract_version()
-            checks['tesseract'] = True
-            checks['debug_info']['tesseract_version'] = str(version)
-            checks['debug_info']['tesseract_path'] = pytesseract.pytesseract.tesseract_cmd
-        except Exception as e:
-            checks['debug_info']['tesseract_error'] = str(e)
-            checks['debug_info']['tesseract_path'] = pytesseract.pytesseract.tesseract_cmd
-            
-        # Check Firebase connection with detailed info
-        try:
-            if 'db' in globals() and db is not None:
-                # Try a simple database operation
-                test_collection = db.collection('health_check')
-                test_collection.limit(1).get()
-                checks['firebase'] = True
-                
-                # Determine which method was used
-                if os.path.exists("/etc/secrets/FIREBASE_CREDENTIALS.json"):
-                    checks['firebase_method'] = 'secret_file'
-                elif os.getenv('FIREBASE_CREDENTIALS_JSON'):
-                    checks['firebase_method'] = 'env_variable'
-                elif os.path.exists('FIREBASE_CREDENTIALS.json'):
-                    checks['firebase_method'] = 'local_file'
-                else:
-                    checks['firebase_method'] = 'unknown'
-            else:
-                checks['debug_info']['firebase_error'] = 'db is None or not initialized'
-                
-        except Exception as e:
-            checks['debug_info']['firebase_error'] = str(e)
-            
-        # Add file existence checks for debugging
-        checks['debug_info']['files'] = {
-            'secret_file_exists': os.path.exists("/etc/secrets/FIREBASE_CREDENTIALS.json"),
-            'local_file_exists': os.path.exists("FIREBASE_CREDENTIALS.json"),
-            'env_var_exists': bool(os.getenv('FIREBASE_CREDENTIALS_JSON'))
-        }
-            
-        return jsonify(checks), 200
-    except Exception as e:
-        return jsonify({
-            'status': 'unhealthy',
-            'error': str(e),
-            'timestamp': datetime.now().isoformat()
-        }), 500
+    """Tells the hosting service that the app is up, without describing the server to strangers."""
+    return jsonify({'status': 'healthy' if real_db else 'no database'}), 200 if real_db else 503
 
 @app.route('/.well-known/appspecific/com.chrome.devtools.json')
 def chrome_devtools():
@@ -643,6 +584,9 @@ def login():
         if not db or users_collection is None:
             return jsonify({'success': False, 'message': 'Service temporarily unavailable. Please try again.'})
 
+        if too_many('login', email, 10, 15):
+            return jsonify({'success': False, 'message': 'Too many attempts. Please wait 15 minutes, or reset your password.'})
+
         try:
             doc = users_collection.document(email).get()
         except Exception as e:
@@ -672,6 +616,7 @@ def login():
                 'field'  : 'password'
             })
 
+        forget_attempts('login', email)
         display_name          = user_data.get('name') or email.split('@')[0].title()
         session['user_email'] = email
         session['user_name']  = display_name
@@ -763,6 +708,8 @@ def forgot_password():
             return jsonify({'success': False, 'message': 'Please enter a valid email address.'})
         if not db or users_collection is None:
             return jsonify({'success': False, 'message': 'Service temporarily unavailable.'})
+        if too_many('reset', email, 4, 60):
+            return jsonify({'success': False, 'message': 'Several reset emails were already sent. Please try again in an hour.'})
 
         doc = users_collection.document(email).get()
         if doc.exists:
@@ -845,7 +792,7 @@ def upload_transaction():
         )
         return jsonify({'success': True, 'message': 'File processed.', 'data': extracted})
     except Exception as e:
-        return jsonify({'success': False, 'message': str(e)})
+        return problem(e)
 
 
 def parse_entry(data):
@@ -1013,13 +960,25 @@ def change_category_rule():
     return jsonify({'success': True, 'message': 'Category remembered.' if category else 'Forgotten. Saved entries stay as they are.'})
 
 
+def load_entries(emails):
+    """Return {email: entries}, asking the database for everyone at the same time."""
+    store = current_store()  # the threads below have no session to find it with
+
+    def load(job):
+        email, kind = job
+        docs = store.collection(f'{kind}_transactions').where(filter=FieldFilter('submitted_by', '==', email)).get()
+        return email, [ledger.clean_transaction(doc.id, doc.to_dict(), kind) for doc in docs]
+
+    entries = {email: [] for email in emails}
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        for email, found in pool.map(load, [(email, kind) for email in entries for kind in ('credit', 'debit')]):
+            entries[email] += found
+    return entries
+
+
 def load_transactions(email):
     """Return everything this person has saved, in the shape the pages use."""
-    return [
-        ledger.clean_transaction(doc.id, doc.to_dict(), payment_type)
-        for payment_type, collection in (('credit', credit_collection), ('debit', debit_collection))
-        for doc in collection.where(filter=FieldFilter('submitted_by', '==', email)).get()
-    ]
+    return load_entries([email])[email]
 
 
 @app.route('/api/dashboard-data')
@@ -1032,6 +991,9 @@ def dashboard_data():
         settings = load_settings(session['user_email'])
         data = ledger.summarise(transactions)
         data['plan'] = planner.make_plan(transactions, settings)
+        data['savings_progress'], data['triggered_alerts'], _ = ledger.check_goals(transactions, settings)
+        data['goal_on'] = bool((settings.get('savings_goal') or {}).get('enabled'))
+        data['limit_count'] = len([a for a in settings.get('spending_alerts') or [] if a.get('enabled', True)])
         # They are looking at the app already, so a new alert only goes in the list
         check_alerts(session['user_email'], transactions, settings, send=False)
         return jsonify({'success': True, 'data': data})
@@ -1234,54 +1196,64 @@ def update_older_categories(email, name, category):
 
 # ═════════════════════════════ GROUP API ══════════════════════════════════════
 
+def member_list(members):
+    """Firestore can only search a plain list of emails, so it is stored next to the members."""
+    return {'members': members, 'member_emails': [m.get('email') for m in members]}
+
+
+def find_groups(email):
+    """Return this person's groups without reading everyone else's."""
+    settings = load_settings(email)
+    if settings.get('groups_indexed'):
+        return list(groups_collection.where(filter=FieldFilter('member_emails', 'array_contains', email)).get())
+    # Groups made before the list of emails existed: look through all of them once per person, and add it
+    mine = []
+    for doc in groups_collection.stream():
+        members = doc.to_dict().get('members') or []
+        if any(m.get('email') == email for m in members):
+            mine.append(doc)
+            if 'member_emails' not in doc.to_dict():
+                doc.reference.update({'member_emails': member_list(members)['member_emails']})
+    user_settings_collection.document(email).set({'groups_indexed': True}, merge=True)
+    return mine
+
+
+def new_invite_code():
+    return ''.join(secrets.choice('ABCDEFGHJKLMNPQRSTUVWXYZ23456789') for _ in range(8))  # no 0/O or 1/I
+
+
+def group_for_page(doc):
+    """Return a group with dates as text, so it can be sent to the browser."""
+    data = {key: value.isoformat() if isinstance(value, datetime) else value for key, value in doc.to_dict().items()}
+    data.pop('member_emails', None)
+    data['members'] = [{key: value.isoformat() if isinstance(value, datetime) else value for key, value in m.items()}
+                       for m in data.get('members') or []]
+    return dict(data, id=doc.id)
+
+
 @app.route('/api/groups', methods=['GET'])
 @login_required
 def get_all_groups():
-    """Get all groups where user is a member"""
+    """Groups this person is in, has put away, or has asked to join."""
+    if not db:
+        return jsonify({'success': False, 'message': 'Database not available'})
+    email, groups = session['user_email'], []
     try:
-        user_email = session.get('user_email')
-        
-        if not db:
-            return jsonify({'success': False, 'message': 'Database not available'})
-        
-        # Get all groups
-        all_groups = groups_collection.stream()
-        user_groups = []
-        
-        for doc in all_groups:
-            group_data = doc.to_dict()
-            
-            if group_data.get('is_archived') and group_data.get('admin_email') == user_email:
-                user_groups.append({'id': doc.id, 'name': group_data.get('name'), 'type': group_data.get('type'),
-                                    'color': group_data.get('color'), 'archived': True, 'members': []})
-                continue
-            mine = next((m for m in group_data.get('members', []) if m.get('email') == user_email), None)
-            is_member = mine is not None
-            if is_member and mine.get('status') == 'pending' and not group_data.get('is_archived', False):
+        for doc in find_groups(email):
+            group = group_for_page(doc)
+            short = {key: group.get(key) for key in ('id', 'name', 'type', 'color')} | {'members': []}
+            mine = next((m for m in group['members'] if m.get('email') == email), {})
+            if group.get('is_archived'):
+                if group.get('admin_email') == email:
+                    groups.append(dict(short, archived=True))
+            elif mine.get('status') == 'pending':
                 # Waiting for approval: show that the request exists, but nothing about the group's people
-                user_groups.append({'id': doc.id, 'name': group_data.get('name'), 'type': group_data.get('type'),
-                                    'color': group_data.get('color'), 'waiting': True, 'members': []})
-                continue
-            
-            if is_member and not group_data.get('is_archived', False):
-                group_data['id'] = doc.id
-                
-                # Convert datetime to ISO format
-                if 'created_at' in group_data and isinstance(group_data['created_at'], datetime):
-                    group_data['created_at'] = group_data['created_at'].isoformat()
-                if 'updated_at' in group_data and isinstance(group_data['updated_at'], datetime):
-                    group_data['updated_at'] = group_data['updated_at'].isoformat()
-                
-                # Convert member dates
-                for member in group_data.get('members', []):
-                    if 'joined_at' in member and isinstance(member['joined_at'], datetime):
-                        member['joined_at'] = member['joined_at'].isoformat()
-                
-                user_groups.append(group_data)
-        
-        return jsonify({'success': True, 'groups': user_groups})
+                groups.append(dict(short, waiting=True))
+            elif mine:
+                groups.append(group)
+        return jsonify({'success': True, 'groups': groups})
     except Exception as e:
-        return jsonify({'success': False, 'message': str(e)})
+        return problem(e, 'Could not load your groups.')
 
 
 @app.route('/api/group/<group_id>', methods=['GET'])
@@ -1300,27 +1272,11 @@ def get_group_detail(group_id):
         if not group.exists:
             return jsonify({'success': False, 'message': 'Group not found'})
         
-        group_data = group.to_dict()
-        group_data['id'] = group.id
-        
-        # Check if user is member
-        is_member = is_active_member(group_data, user_email)
-        if not is_member:
+        if not is_active_member(group.to_dict(), user_email):
             return jsonify({'success': False, 'message': 'You are not a member of this group'})
-        
-        # Convert datetime to ISO format
-        if 'created_at' in group_data and isinstance(group_data['created_at'], datetime):
-            group_data['created_at'] = group_data['created_at'].isoformat()
-        if 'updated_at' in group_data and isinstance(group_data['updated_at'], datetime):
-            group_data['updated_at'] = group_data['updated_at'].isoformat()
-        
-        for member in group_data.get('members', []):
-            if 'joined_at' in member and isinstance(member['joined_at'], datetime):
-                member['joined_at'] = member['joined_at'].isoformat()
-        
-        return jsonify({'success': True, 'data': group_data})
+        return jsonify({'success': True, 'data': group_for_page(group)})
     except Exception as e:
-        return jsonify({'success': False, 'message': str(e)})
+        return problem(e)
 
 
 @app.route('/api/create-group', methods=['POST'])
@@ -1333,7 +1289,7 @@ def create_group():
         user_name = session.get('user_name', user_email.split('@')[0])
         
         # Generate unique invite code
-        invite_code = ''.join(random.choices(string.ascii_uppercase + string.digits, k=6))
+        invite_code = new_invite_code()
         
         group = {
             # Basic info
@@ -1381,13 +1337,14 @@ def create_group():
             }
         }
         
-        if db:
-            doc_ref = groups_collection.add(group)
-            group['id'] = doc_ref[1].id
+        if not db:
+            return jsonify({'success': False, 'message': 'Database not available'})
+        group['member_emails'] = [user_email]
+        group['id'] = groups_collection.add(group)[1].id
             
         return jsonify({'success': True, 'group': group, 'message': 'Group created.'})
     except Exception as e:
-        return jsonify({'success': False, 'message': str(e)})
+        return problem(e)
 
 
 @app.route('/api/group/<group_id>/settings', methods=['PUT'])
@@ -1420,7 +1377,7 @@ def update_group_settings(group_id):
         updates = {'updated_at': datetime.now()}
         
         if 'name' in data:
-            updates['name'] = data['name']
+            updates['name'] = str(data['name'] or '').strip()[:80] or 'Untitled group'
         if 'description' in data:
             updates['description'] = data['description']
         if 'avatar' in data:
@@ -1440,13 +1397,13 @@ def update_group_settings(group_id):
         
         # Regenerate invite code if requested
         if data.get('regenerate_invite_code'):
-            updates['invite_code'] = ''.join(random.choices(string.ascii_uppercase + string.digits, k=6))
+            updates['invite_code'] = new_invite_code()
         
         group_ref.update(updates)
         
         return jsonify({'success': True, 'message': 'Group settings updated', 'updates': updates})
     except Exception as e:
-        return jsonify({'success': False, 'message': str(e)})
+        return problem(e)
 
 
 @app.route('/api/group/<group_id>/archive', methods=['POST'])
@@ -1480,7 +1437,7 @@ def archive_group(group_id):
         
         return jsonify({'success': True, 'message': 'Group put away.' if is_archived else 'Group is back.'})
     except Exception as e:
-        return jsonify({'success': False, 'message': str(e)})
+        return problem(e)
 
 
 @app.route('/api/group/<group_id>/delete', methods=['DELETE'])
@@ -1510,7 +1467,7 @@ def delete_group(group_id):
         
         return jsonify({'success': True, 'message': 'Group deleted successfully'})
     except Exception as e:
-        return jsonify({'success': False, 'message': str(e)})
+        return problem(e)
 
 
 @app.route('/api/group/<group_id>/members', methods=['GET'])
@@ -1553,7 +1510,7 @@ def get_group_members(group_id):
         
         return jsonify({'success': True, 'members': formatted_members})
     except Exception as e:
-        return jsonify({'success': False, 'message': str(e)})
+        return problem(e)
 
 
 @app.route('/api/group/<group_id>/member/<member_email>', methods=['DELETE'])
@@ -1589,13 +1546,13 @@ def remove_member(group_id, member_email):
         members = [m for m in members if m.get('email') != member_email]
         
         group_ref.update({
-            'members': members,
+            **member_list(members),
             'updated_at': datetime.now()
         })
         
         return jsonify({'success': True, 'message': 'Member removed successfully'})
     except Exception as e:
-        return jsonify({'success': False, 'message': str(e)})
+        return problem(e)
 
 
 @app.route('/api/group/<group_id>/member/<member_email>/approve', methods=['POST'])
@@ -1669,7 +1626,7 @@ def update_member_role(group_id):
         
         return jsonify({'success': True, 'message': f"Member role updated to {new_role}"})
     except Exception as e:
-        return jsonify({'success': False, 'message': str(e)})
+        return problem(e)
 
 
 @app.route('/api/group/<group_id>/transfer-ownership', methods=['POST'])
@@ -1704,14 +1661,14 @@ def transfer_ownership(group_id):
         members = group_data.get('members', [])
         new_admin_exists = False
         for member in members:
-            if member.get('email') == new_admin_email:
+            if member.get('email') == new_admin_email and member.get('status') != 'pending':
                 new_admin_exists = True
                 member['role'] = 'admin'
             elif member.get('email') == user_email:
                 member['role'] = 'member'
         
         if not new_admin_exists:
-            return jsonify({'success': False, 'message': 'New admin must be a group member'})
+            return jsonify({'success': False, 'message': 'Choose someone who has already joined'})
         
         group_ref.update({
             'admin_email': new_admin_email,
@@ -1721,7 +1678,7 @@ def transfer_ownership(group_id):
         
         return jsonify({'success': True, 'message': 'Ownership transferred successfully'})
     except Exception as e:
-        return jsonify({'success': False, 'message': str(e)})
+        return problem(e)
 
 
 @app.route('/api/group/<group_id>/invite-link', methods=['GET'])
@@ -1755,7 +1712,7 @@ def get_invite_link(group_id):
             'group_name': group_data.get('name')
         })
     except Exception as e:
-        return jsonify({'success': False, 'message': str(e)})
+        return problem(e)
 
 
 @app.route('/api/group/<group_id>/invite-email', methods=['POST'])
@@ -1766,10 +1723,10 @@ def invite_by_email(group_id):
         user_email = session.get('user_email')
         data = request.get_json(silent=True) or {}
         
-        invite_email = data.get('email')
+        invite_email = str(data.get('email') or '').strip().lower()
         
-        if not invite_email:
-            return jsonify({'success': False, 'message': 'Email required'})
+        if not valid_email(invite_email):
+            return jsonify({'success': False, 'message': 'Enter a valid email address.'})
         
         if not db:
             return jsonify({'success': False, 'message': 'Database not available'})
@@ -1798,56 +1755,24 @@ def invite_by_email(group_id):
         if is_demo():
             return jsonify({'success': False, 'message': f'The demo does not send email. The code to share is {invite_code}.'})
 
-        # Send email
-        SENDER_EMAIL = os.getenv('SENDER_EMAIL', 'baluvadla444@gmail.com')
-        SENDER_PASSWORD = os.getenv('SENDER_APP_PASSWORD', '').strip()
-        
-        if not SENDER_PASSWORD:
-            return jsonify({
-                'success': False,
-                'message': f'Email password not configured. Share this code manually: {invite_code}'
-            })
-        
-        try:
-            # Email message
-            message = f"""Hi!
+        if not email_ready():
+            return jsonify({'success': False, 'message': f'Email is not set up here yet. Share this code instead: {invite_code}'})
+        if too_many('invite', user_email, 20, 60 * 24):
+            return jsonify({'success': False, 'message': f'You have sent many invites today. Share this code instead: {invite_code}'})
+        # Names are typed by people, so keep them on one line: a subject cannot hold a line break
+        subject = ' '.join(f'Join "{group_name}" on FinAnalyzer'.split())
+        sent = deliver_email(invite_email, subject, f"""Hi!
 
 {inviter_name} invited you to join "{group_name}" on FinAnalyzer.
 
 Your invite code: {invite_code}
 
-On the Groups page, choose "Join with a code" and enter it.
-
-- FinAnalyzer Team"""
-            
-            msg = MIMEText(message)
-            msg['Subject'] = f'Join "{group_name}" - Code: {invite_code}'
-            msg['From'] = SENDER_EMAIL
-            msg['To'] = invite_email
-            
-            # Send via Gmail
-            with smtplib.SMTP('smtp.gmail.com', 587, timeout=10) as server:
-                server.starttls()
-                server.login(SENDER_EMAIL, SENDER_PASSWORD)
-                server.send_message(msg)
-            
-            return jsonify({
-                'success': True,
-                'message': f'Invite sent to {invite_email}'
-            })
-            
-        except smtplib.SMTPAuthenticationError:
-            return jsonify({
-                'success': False,
-                'message': f'Gmail authentication failed. Check app password. Code: {invite_code}'
-            })
-        except Exception as e:
-            return jsonify({
-                'success': False,
-                'message': f'Email error: {str(e)}. Share code manually: {invite_code}'
-            })
+On the Groups page, choose "Join with a code" and enter it.""")
+        if not sent:
+            return jsonify({'success': False, 'message': f'The email could not be sent. Share this code instead: {invite_code}'})
+        return jsonify({'success': True, 'message': f'Invite sent to {invite_email}'})
     except Exception as e:
-        return jsonify({'success': False, 'message': str(e)})
+        return problem(e)
 
 
 @app.route('/api/join-group', methods=['POST'])
@@ -1863,6 +1788,8 @@ def join_group():
         if not db:
             return jsonify({'success': False, 'message': 'Database not available.'})
         
+        if too_many('join', user_email, 10, 15):
+            return jsonify({'success': False, 'message': 'Too many attempts. Please wait a few minutes.'})
         groups = groups_collection.where(filter=FieldFilter('invite_code', '==', invite_code)).get()
         if not groups:
             return jsonify({'success': False, 'message': 'Invalid invite code.'})
@@ -1889,7 +1816,7 @@ def join_group():
         
         group_data['members'].append(new_member)
         group_doc.reference.update({
-            'members': group_data['members'],
+            **member_list(group_data['members']),
             'updated_at': datetime.now()
         })
         
@@ -1901,7 +1828,7 @@ def join_group():
             'status': 'active' if auto_approve else 'pending'
         })
     except Exception as e:
-        return jsonify({'success': False, 'message': str(e)})
+        return problem(e)
 
 
 @app.route('/api/group/<group_id>/leave', methods=['POST'])
@@ -1930,13 +1857,13 @@ def leave_group(group_id):
         members = [m for m in group_data.get('members', []) if m['email'] != user_email]
         
         group_ref.update({
-            'members': members,
+            **member_list(members),
             'updated_at': datetime.now()
         })
         
         return jsonify({'success': True, 'message': 'Left group successfully.'})
     except Exception as e:
-        return jsonify({'success': False, 'message': str(e)})
+        return problem(e)
 
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -1946,35 +1873,13 @@ def leave_group(group_id):
 @app.route('/api/user-settings', methods=['GET'])
 @login_required
 def get_user_settings():
-    """Get user's savings goals and alert settings"""
+    """Savings goal, limits, remembered categories and notification choices."""
+    if not db:
+        return jsonify({'success': False, 'message': 'Database not available.'})
     try:
-        user_email = session.get('user_email')
-        
-        if not db:
-            return jsonify({'success': False, 'message': 'Database not available'})
-        
-        # Get or create user settings
-        settings_ref = user_settings_collection.document(user_email)
-        settings_doc = settings_ref.get()
-        
-        if settings_doc.exists:
-            settings = settings_doc.to_dict()
-        else:
-            # Create default settings
-            settings = {
-                'savings_goal': {
-                    'monthly_target': 0,
-                    'enabled': False
-                },
-                'spending_alerts': [],
-                'created_at': datetime.now(),
-                'updated_at': datetime.now()
-            }
-            settings_ref.set(settings)
-        
-        return jsonify({'success': True, 'settings': settings})
+        return jsonify({'success': True, 'settings': {'savings_goal': {}, 'spending_alerts': [], **load_settings(session['user_email'])}})
     except Exception as e:
-        return jsonify({'success': False, 'message': str(e)})
+        return problem(e, 'Could not load your settings.')
 
 
 @app.route('/api/user-settings/savings-goal', methods=['PUT'])
@@ -2005,7 +1910,7 @@ def update_savings_goal():
         
         return jsonify({'success': True, 'message': 'Savings goal saved.', 'alerts': check_alerts(user_email)})
     except Exception as e:
-        return jsonify({'success': False, 'message': str(e)})
+        return problem(e)
 
 
 @app.route('/api/user-settings/spending-alerts', methods=['POST'])
@@ -2053,7 +1958,7 @@ def add_spending_alert():
         
         return jsonify({'success': True, 'message': 'Limit added.', 'alerts': check_alerts(user_email)})
     except Exception as e:
-        return jsonify({'success': False, 'message': str(e)})
+        return problem(e)
 
 
 @app.route('/api/user-settings/spending-alerts/<alert_id>', methods=['DELETE'])
@@ -2085,7 +1990,7 @@ def delete_spending_alert(alert_id):
         
         return jsonify({'success': True, 'message': 'Limit removed.'})
     except Exception as e:
-        return jsonify({'success': False, 'message': str(e)})
+        return problem(e)
 
 
 @app.route('/api/user-settings/spending-alerts/<alert_id>/toggle', methods=['PUT'])
@@ -2120,12 +2025,16 @@ def toggle_spending_alert(alert_id):
         
         return jsonify({'success': True, 'message': 'Limit updated.', 'alerts': check_alerts(user_email)})
     except Exception as e:
-        return jsonify({'success': False, 'message': str(e)})
+        return problem(e)
 
 
 # ═════════════════════════════ NOTIFICATIONS ══════════════════════════════════
 
 MAX_DEVICES = 8
+
+
+def run_later(function, *args):
+    threading.Thread(target=function, args=args, daemon=True).start()
 
 
 def check_alerts(email, transactions=None, settings=None, send=True):
@@ -2148,7 +2057,7 @@ def check_alerts(email, transactions=None, settings=None, send=True):
         if send and not is_demo():
             # Sending can take seconds, so the page does not wait for it
             use_email = notifications.preferences(settings)['email'] and email_ready()
-            threading.Thread(target=deliver_alerts, args=(real_db, email, new, saved.get('devices') or [], use_email), daemon=True).start()
+            run_later(deliver_alerts, real_db, email, new, saved.get('devices') or [], use_email)
         return new
     except Exception as e:
         print(f"Checking alerts failed: {type(e).__name__}")
@@ -2318,111 +2227,12 @@ def send_savings_email():
         else:
             return jsonify({'success': False, 'message': 'Failed to send email'})
     except Exception as e:
-        return jsonify({'success': False, 'message': str(e)})
-
-
-@app.route('/api/send-alert-email/<alert_id>', methods=['POST'])
-@login_required
-def send_alert_email(alert_id):
-    """Manually send alert email"""
-    try:
-        user_email = session.get('user_email')
-        
-        # Get triggered alerts
-        response = get_dashboard_alerts()
-        data = response.get_json()
-        
-        if not data.get('success'):
-            return jsonify({'success': False, 'message': 'Failed to get alert data'})
-        
-        # Find the specific alert
-        alert_data = None
-        for alert in data.get('triggered_alerts', []):
-            if alert.get('id') == alert_id:
-                alert_data = alert
-                break
-        
-        if not alert_data:
-            return jsonify({'success': False, 'message': 'Alert not found'})
-        
-        # Send email
-        if send_alert_triggered_email(user_email, alert_data):
-            return jsonify({'success': True, 'message': 'Alert email sent'})
-        else:
-            return jsonify({'success': False, 'message': 'Failed to send email'})
-    except Exception as e:
-        return jsonify({'success': False, 'message': str(e)})
+        return problem(e)
 
 
 # ═══════════════════════════════════════════════════════════════════════════
 # GROUP ANALYTICS & REPORTS APIs
 # ═══════════════════════════════════════════════════════════════════════════
-
-@app.route('/api/group-analytics/summary', methods=['GET'])
-@login_required
-def group_analytics_summary():
-    """Get summary of all user's groups with basic stats"""
-    try:
-        user_email = session.get('user_email')
-        
-        if not db:
-            return jsonify({'success': False, 'message': 'Database not available'})
-        
-        # Get all groups where user is a member
-        all_groups = groups_collection.get()
-        user_groups = []
-        
-        for group_doc in all_groups:
-            group_data = group_doc.to_dict()
-            group_data['id'] = group_doc.id
-            
-            # Check if user is member
-            if is_active_member(group_data, user_email) and not group_data.get('is_archived'):
-                # Get all member emails
-                member_emails = [m.get('email') for m in group_data.get('members', []) if m.get('status') != 'pending']
-                
-                # Get transactions from all group members
-                group_transactions = []
-                
-                for member_email in member_emails:
-                    # Get credit transactions
-                    credits = credit_collection.where(filter=FieldFilter('submitted_by', '==', member_email)).get()
-                    for t in credits:
-                        t_data = t.to_dict()
-                        t_data['payment_type'] = 'credit'
-                        group_transactions.append(t_data)
-                    
-                    # Get debit transactions
-                    debits = debit_collection.where(filter=FieldFilter('submitted_by', '==', member_email)).get()
-                    for t in debits:
-                        t_data = t.to_dict()
-                        t_data['payment_type'] = 'debit'
-                        group_transactions.append(t_data)
-                
-                # Calculate stats
-                total_spending = sum(float(t.get('amount', 0)) for t in group_transactions if t['payment_type'] == 'debit')
-                total_income = sum(float(t.get('amount', 0)) for t in group_transactions if t['payment_type'] == 'credit')
-                transaction_count = len(group_transactions)
-                member_count = len(group_data.get('members', []))
-                
-                user_groups.append({
-                    'id': group_doc.id,
-                    'name': group_data.get('name'),
-                    'type': group_data.get('type'),
-                    'color': group_data.get('color'),
-                    'member_count': member_count,
-                    'total_spending': total_spending,
-                    'total_income': total_income,
-                    'transaction_count': transaction_count,
-                    'is_admin': group_data.get('admin_email') == user_email
-                })
-        
-        return jsonify({'success': True, 'groups': user_groups})
-    except Exception as e:
-        import traceback
-        traceback.print_exc()
-        return jsonify({'success': False, 'message': str(e)})
-
 
 GROUP_FIELDS = ('id', 'name', 'amount', 'payment_type', 'payee_type', 'date', 'time', 'submitted_by')
 
@@ -2430,7 +2240,7 @@ GROUP_FIELDS = ('id', 'name', 'amount', 'payment_type', 'payee_type', 'date', 't
 @app.route('/api/group-analytics/<group_id>', methods=['GET'])
 @login_required
 def group_analytics_detail(group_id):
-    """Get detailed analytics for a specific group"""
+    """Every member's entries, for the group page to add up"""
     try:
         user_email = session.get('user_email')
         
@@ -2450,114 +2260,12 @@ def group_analytics_detail(group_id):
         if not is_active_member(group_data, user_email):
             return jsonify({'success': False, 'message': 'Not a member of this group'})
         
-        # Get all member emails
-        member_emails = [m.get('email') for m in group_data.get('members', []) if m.get('status') != 'pending']
-        
-        # Get all transactions from all group members
-        group_transactions = []
-        
-        for member_email in member_emails:
-            # Get credit transactions for this member
-            credits = credit_collection.where(filter=FieldFilter('submitted_by', '==', member_email)).get()
-            for t in credits:
-                t_data = t.to_dict()
-                t_data['payment_type'] = 'credit'
-                t_data['id'] = t.id
-                # Convert datetime to string
-                if 'date' in t_data and isinstance(t_data['date'], datetime):
-                    t_data['date'] = t_data['date'].strftime('%Y-%m-%d')
-                group_transactions.append(t_data)
-            
-            # Get debit transactions for this member
-            debits = debit_collection.where(filter=FieldFilter('submitted_by', '==', member_email)).get()
-            for t in debits:
-                t_data = t.to_dict()
-                t_data['payment_type'] = 'debit'
-                t_data['id'] = t.id
-                # Convert datetime to string
-                if 'date' in t_data and isinstance(t_data['date'], datetime):
-                    t_data['date'] = t_data['date'].strftime('%Y-%m-%d')
-                group_transactions.append(t_data)
-        
-        # Calculate analytics
-        total_spending = sum(float(t.get('amount', 0)) for t in group_transactions if t['payment_type'] == 'debit')
-        total_income = sum(float(t.get('amount', 0)) for t in group_transactions if t['payment_type'] == 'credit')
-        
-        # Member spending
-        member_spending = {}
-        for t in group_transactions:
-            submitted_by = t.get('submitted_by', 'Unknown')
-            if submitted_by not in member_spending:
-                member_spending[submitted_by] = {'debit': 0, 'credit': 0, 'count': 0}
-            
-            if t['payment_type'] == 'debit':
-                member_spending[submitted_by]['debit'] += float(t.get('amount', 0))
-            else:
-                member_spending[submitted_by]['credit'] += float(t.get('amount', 0))
-            member_spending[submitted_by]['count'] += 1
-        
-        # Category breakdown
-        category_spending = {}
-        for t in group_transactions:
-            if t['payment_type'] == 'debit':
-                category = t.get('payee_type', 'Other')
-                category_spending[category] = category_spending.get(category, 0) + float(t.get('amount', 0))
-        
-        # Monthly trends
-        monthly_spending = {}
-        for t in group_transactions:
-            if t['payment_type'] == 'debit':
-                date_str = t.get('date', '')
-                if date_str:
-                    try:
-                        if isinstance(date_str, str):
-                            month_key = date_str[:7]  # YYYY-MM
-                        else:
-                            month_key = date_str.strftime('%Y-%m')
-                        monthly_spending[month_key] = monthly_spending.get(month_key, 0) + float(t.get('amount', 0))
-                    except:
-                        pass
-        
-        # Top spenders
-        top_spenders = sorted(
-            [{'email': k, 'amount': v['debit'], 'count': v['count']} for k, v in member_spending.items()],
-            key=lambda x: x['amount'],
-            reverse=True
-        )[:5]
-        
-        # Most expensive categories
-        top_categories = sorted(
-            [{'category': k, 'amount': v} for k, v in category_spending.items()],
-            key=lambda x: x['amount'],
-            reverse=True
-        )[:5]
-        
-        return jsonify({
-            'success': True,
-            'group': {
-                'id': group_id,
-                'name': group_data.get('name'),
-                'type': group_data.get('type'),
-                'member_count': len(group_data.get('members', []))
-            },
-            'analytics': {
-                'total_spending': total_spending,
-                'total_income': total_income,
-                'net_balance': total_income - total_spending,
-                'transaction_count': len(group_transactions),
-                'member_spending': member_spending,
-                'category_spending': category_spending,
-                'monthly_spending': monthly_spending,
-                'top_spenders': top_spenders,
-                'top_categories': top_categories
-            },
-            # Only what the page shows: a UTR identifies a bank transfer, so members do not get each other's
-            'transactions': [{key: t.get(key) for key in GROUP_FIELDS} for t in group_transactions]
-        })
+        emails = [m.get('email') for m in group_data.get('members', []) if m.get('status') != 'pending']
+        entries = [dict(t, submitted_by=email) for email, rows in load_entries(emails).items() for t in rows]
+        # Only what the page shows: a UTR identifies a bank transfer, so members do not get each other's
+        return jsonify({'success': True, 'transactions': [{key: t[key] for key in GROUP_FIELDS} for t in entries]})
     except Exception as e:
-        import traceback
-        traceback.print_exc()
-        return jsonify({'success': False, 'message': str(e)})
+        return problem(e, 'Could not load this group.')
 
 
 if __name__ == '__main__':

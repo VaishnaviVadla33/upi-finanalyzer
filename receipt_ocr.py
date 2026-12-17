@@ -47,6 +47,7 @@ def empty_transaction():
     return {
         "name": "", "amount": "", "payment_type": "", "payee_type": "Other",
         "date": "", "time": "", "utr": "",
+        "status": "",  # "failed" or "pending"; blank when it went through or could not be told
     }
 
 
@@ -75,6 +76,7 @@ def read_receipt(image):
 
     details["payee_type"] = categorise(f"{details['name']} {payee_line.text if payee_line else ''}")
     details["utr"] = find_utr(text)
+    details["status"] = find_status(text)
     return details
 
 
@@ -322,6 +324,18 @@ def parse_datetime(text):
 
 # The 12-digit bank reference: "UTR: 1234..." in PhonePe, "UPI transaction ID" in Google Pay, "UPI Ref No" in Paytm
 _UTR = re.compile(r"(?:\bUTR|\bUPI\s*(?:transaction|txn|ref(?:erence)?))[^\d\n]{0,12}\n?[^\d\n]{0,5}((?:\d ?){11}\d)(?!\d)", re.I)
+
+
+_NOT_PAID = re.compile(r"(?:transaction|payment)\s*(?:is\s*|has\s*)?(?:(failed|declined|unsuccessful)|(pending|processing|in\s*progress))"
+                       r"|(failed|declined)\s*(?:transaction|payment)", re.I)
+
+
+def find_status(text):
+    """Say when the receipt itself shows the payment did not go through."""
+    match = _NOT_PAID.search(text)
+    if not match:
+        return ""
+    return "pending" if match.group(2) else "failed"
 
 
 def find_utr(text):

@@ -27,7 +27,7 @@ BOXES = [  # text, left, right, top
 
 def details(**changes):
     return dict({"name": "Asha Stores", "amount": "2596", "payment_type": "debit",
-                 "payee_type": "Other", "date": "2024-08-11", "time": "19:37", "utr": "123456789012"}, **changes)
+                 "payee_type": "Other", "date": "2024-08-11", "time": "19:37", "utr": "123456789012", "status": ""}, **changes)
 
 
 class NeuralParserTests(unittest.TestCase):

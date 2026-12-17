@@ -137,7 +137,7 @@ class AccountTests(unittest.TestCase):
     def setUp(self):
         self.store = demo_store.MemoryStore()
         self.thread = mock.MagicMock()
-        for patcher in (mock.patch.object(finapp, "real_db", self.store), mock.patch.object(finapp.threading, "Thread", self.thread),
+        for patcher in (mock.patch.object(finapp, "real_db", self.store), mock.patch.object(finapp, "run_later", self.thread),
                         mock.patch.dict(os.environ, {"SENDER_APP_PASSWORD": "x", "VAPID_PRIVATE_KEY": KEY})):
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -159,7 +159,7 @@ class AccountTests(unittest.TestCase):
         self.assertEqual(self.add(100, "One")["alerts"], [])
         self.assertEqual(self.add(450, "Two")["alerts"][0]["title"], "Food: limit reached")
         self.assertEqual(self.add(50, "Three")["alerts"], [])
-        store, email, alerts, devices, use_email = self.thread.call_args.kwargs["args"]
+        store, email, alerts, devices, use_email = self.thread.call_args.args[1:]
         self.assertEqual((email, len(alerts), devices, use_email), (self.EMAIL, 1, [DEVICE], False))
         self.assertEqual(self.thread.call_count, 1)
         self.assertEqual(self.call("GET", "/api/notifications")["unread"], 1)
@@ -170,7 +170,7 @@ class AccountTests(unittest.TestCase):
         self.assertTrue(self.call("PUT", "/api/user-settings/notify", {"email": True})["success"])
         self.call("PUT", "/api/user-settings/monthly-money", {"amount": 100})
         self.add(150)
-        self.assertTrue(self.thread.call_args.kwargs["args"][4])
+        self.assertTrue(self.thread.call_args.args[5])
 
     def test_devices_that_are_gone_are_removed(self):
         self.call("POST", "/api/notifications/devices", DEVICE)

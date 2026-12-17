@@ -16,6 +16,7 @@ in-memory copy, so the demo never reads or writes the real database, sends email
 - **Home**: totals, latest entries, this month against last month, savings goal and spending limits
 - **Add receipts**: read up to 10 screenshots at once, check every field, then save. Fields that cannot be read stay blank
 - **Categories that remember**: correct a payee once and later payments start with that category. No AI is used
+- **Failed payments are caught**: a failed or pending receipt is pointed out, so it is not counted as money spent by accident
 - **Duplicate protection**: the 12-digit UTR is read from each receipt, and a repeated payment needs a clear yes
 - **Money map**: an interactive picture of the people and shops you pay. Coin size shows the amount, line width the number
   of payments. Drawn in SVG without a chart library

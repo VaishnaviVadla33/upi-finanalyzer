@@ -51,6 +51,7 @@ def parse_boxes(boxes):
         details["payment_type"] = "debit"
 
     details["utr"] = common.find_utr(text)
+    details["status"] = common.find_status(text)
     when = common.parse_datetime(text)
     if when:
         details["date"], details["time"] = when.strftime("%Y-%m-%d"), when.strftime("%H:%M")
