@@ -37,8 +37,6 @@
         <div class="pay-buttons"><button class="btn main" type="button" id="payNow"></button>
             <button class="btn" type="button" id="cancel">Not now</button></div>
         <div class="small soft" id="payHelp"></div>
-        <div id="comeBack" hidden><button class="btn small" type="button" id="allowBack">{{ ui.icon('bell') }} Bring me back after paying</button>
-            <p class="small soft">A notification will ask if you paid. Press Paid on it and you are back here.</p></div>
         <details class="more" id="more"><summary id="moreTitle">Name and category</summary>
             <ul class="checks" id="moreChecks"></ul>
             <div class="form-grid">
@@ -46,6 +44,11 @@
                 <div class="field"><label for="category">Category</label><select id="category">{% for name in categories %}<option value="{{ name }}">{{ {'Food': 'Food and groceries', 'Utilities': 'Bills and recharges'}.get(name, name) }}</option>{% endfor %}</select></div>
             </div>
         </details>
+    </section>
+
+    <section class="sheet form" id="comeBack" hidden aria-label="Coming back after paying">
+        <p id="backHelp"></p>
+        <p><button class="btn small" type="button" id="allowBack">{{ ui.icon('bell') }} Bring me back after paying</button></p>
     </section>
 </div>
 {% endblock %}
@@ -145,6 +148,7 @@ function found(text) {
 function show(section) {
     ['waiting', 'scan', 'payment'].forEach(name => { byId(name).hidden = name !== section; });
     byId('intro').hidden = section !== 'scan';
+    offerReminder();
     window.scrollTo(0, 0);
 }
 function showPayment(result) {
@@ -268,14 +272,19 @@ byId('useId').onclick = () => {
 const canRemind = Boolean(DEVICE) && !IS_DEMO && 'serviceWorker' in navigator && 'Notification' in window;
 const worker = () => navigator.serviceWorker.getRegistration('/');
 function offerReminder() {
-    byId('comeBack').hidden = !canRemind || Notification.permission !== 'default';
+    const state = canRemind ? Notification.permission : 'none', blocked = state === 'denied';
+    byId('comeBack').hidden = !canRemind || state === 'granted' || !byId('scan').hidden;
+    byId('allowBack').hidden = blocked;
+    fill('backHelp', blocked ? html`<b>Want to come back here after paying?</b> Notifications are off. In your phone’s settings, open Apps, Chrome, Notifications and turn them on. If they are on already, allow them for this site: tap the icon left of the address, then Permissions.`
+        : 'After you pay, a notification can ask if it went through. Press Paid on it and you are back here.');
     if (canRemind && Notification.permission === 'granted') navigator.serviceWorker.register('/sw.js').catch(() => {});
 }
 byId('allowBack').onclick = async () => {
     const answer = await Notification.requestPermission();
     offerReminder();
-    if (answer === 'granted') toast('Done. A notification will bring you back after you pay.');
-    else if (answer === 'denied') toast('Notifications are blocked. You can allow them in the browser’s settings for this site.', true);
+    if (answer !== 'granted') return;
+    toast('Done. A notification will bring you back after you pay.');
+    if (!byId('waiting').hidden) remind();  // they left for PhonePe before allowing it
 };
 async function remind() {
     const entry = pending();
@@ -320,7 +329,7 @@ byId('camera').onclick = startCamera;
 byId('picture').onclick = () => byId('qrFile').click();
 byId('qrFile').onchange = event => { if (event.target.files[0]) readPicture(event.target.files[0]); event.target.value = ''; };
 if (byId('sample')) byId('sample').onclick = async () => readPicture(await (await fetch("{{ url_for('static', filename='img/sample-qr.png') }}")).blob());
-document.addEventListener('visibilitychange', () => { if (document.hidden) stopCamera(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) stopCamera(); else offerReminder(); });  // they may have just changed the phone's settings
 const opened = /^#(paid|unpaid|open)-(\d+)$/.exec(location.hash);  // from the notification, when this page was closed
 if (opened) { history.replaceState(null, '', location.pathname); answered(opened[1], Number(opened[2])); } else showWaiting();
 // Someone who already allowed the camera can start scanning straight away
