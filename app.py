@@ -888,7 +888,25 @@ def save_entries(rows):
     remembered = {entry['name']: entry['payee_type'] for row, entry in zip(rows, entries) if row.get('remember')}
     if remembered and not remember_categories(email, remembered):
         message += ' The category could not be remembered.'
+    message += already_counted(email, adding)
     return jsonify({'success': True, 'saved_count': saved, 'message': message, 'alerts': check_alerts(email, before + adding)})
+
+
+def already_counted(email, entries):
+    """Entries from before the real balance was set do not change it, which looks like a bug unless it is said."""
+    try:
+        real = ledger.real_balance(load_settings(email))
+    except Exception:
+        return ''
+    older = [entry for entry in entries if real and ledger.moment(entry) <= real['at']]
+    if not older:
+        return ''
+    when = datetime.strptime(real['at'], '%Y-%m-%d %H:%M')
+    when = f"{when.day} {when:%b}, {when.hour % 12 or 12}:{when:%M} {'am' if when.hour < 12 else 'pm'}"
+    one = len(older) == 1
+    which = ('It is' if len(entries) == 1 else 'One of them is') if one else f'{len(older)} of them are'
+    return (f" {which} from before you set your balance ({when}), so the balance already includes {'it' if one else 'them'}."
+            f" If the money moved after you checked, press Update balance on Home.")
 
 
 def as_shown(entry):

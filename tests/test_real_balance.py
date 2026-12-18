@@ -72,6 +72,16 @@ class RouteTests(unittest.TestCase):
         self.assertTrue(self.put("")["success"])
         self.assertIsNone(self.client.get("/api/dashboard-data").get_json()["data"]["account"])
 
+    def test_saving_says_when_the_balance_already_includes_it(self):
+        self.put("10")
+        old = {"name": "Laddu Bhai", "amount": 200, "payment_type": "credit", "payee_type": "Other", "date": "2026-01-05", "time": "13:37"}
+        message = self.client.post("/api/save-transaction", json=old).get_json()["message"]
+        self.assertIn("It is from before you set your balance", message)
+        self.assertEqual(self.client.get("/api/dashboard-data").get_json()["data"]["account"]["now"], 10)
+        new = dict(old, date="2099-01-01")  # after the balance was set
+        self.assertNotIn("before you set", self.client.post("/api/save-transaction", json=new).get_json()["message"])
+        self.assertEqual(self.client.get("/api/dashboard-data").get_json()["data"]["account"]["now"], 210)
+
     def test_bad_amounts(self):
         for amount in ("-5", "abc", "1e12", "nan"):
             self.assertFalse(self.put(amount)["success"], amount)

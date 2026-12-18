@@ -74,7 +74,7 @@
             ? html`<b>${money(real.missing)} left your account without an entry</b> before then. Add those receipts if you have them, or leave it: the balance stays right either way.`
             : html`<b>${money(-real.missing)} came in without an entry</b> before then.`}</p>` : '';
         fill('balanceNote', html`<p class="soft small">You set ${money(real.amount)} on ${dayName(day)}, ${clock(time)}${moved
-            ? `. Since then: ${money(real.added)} in, ${money(real.spent)} out.` : '. It changes as you add payments after that.'}</p>${gap}`);
+            ? `. Since then: ${money(real.added)} in, ${money(real.spent)} out.` : '. Payments after that change it.'} Payments dated before then are already in it, so they do not.</p>${gap}`);
     }
     byId('entryCount').textContent = data.transaction_count ? plural(data.transaction_count, 'entry', 'entries') : '';
     byId('start').hidden = data.transaction_count > 0;

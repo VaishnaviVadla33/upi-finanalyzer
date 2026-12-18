@@ -82,7 +82,7 @@ function toast(message, bad = false) {
     item.className = bad ? 'toast bad' : 'toast';
     item.textContent = message;
     byId('toasts').append(item);
-    setTimeout(() => item.remove(), bad ? 7000 : 4000);
+    setTimeout(() => item.remove(), Math.max(bad ? 7000 : 4000, message.length * 70));  // time to read long ones
 }
 
 // ── Dialogs ─────────────────────────────────────────────────────────────────
