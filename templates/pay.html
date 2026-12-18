@@ -47,8 +47,8 @@
     </section>
 
     <section class="sheet form" id="comeBack" hidden aria-label="Coming back after paying">
-        <p id="backHelp"></p>
-        <p><button class="btn small" type="button" id="allowBack">{{ ui.icon('bell') }} Bring me back after paying</button></p>
+        <p id="backHelp">After you pay, a notification can ask if it went through. Press Paid on it and you are back here.</p>
+        <p><button class="btn small" type="button" id="allowBack">{{ ui.icon('bell') }} Turn on notifications</button></p>
     </section>
 </div>
 {% endblock %}
@@ -234,13 +234,17 @@ byId('payNow').onclick = async () => {
         byId(wrong).focus();
         return toast(wrong === 'amount' ? 'Enter the amount first.' : 'Type the shop or person’s name first.', true);
     }
+    if (canRemind && Notification.permission !== 'granted' && !localStorage.getItem(NO_REMINDER)) return askReminder(() => goPay(amount, name));
+    goPay(amount, name);
+};
+function goPay(amount, name) {
     const now = new Date(), by_hand = Boolean(DEVICE && !IS_DEMO && !payee.shop);
     const link = IS_DEMO ? null : by_hand ? phonePeScanner(DEVICE) : phonePeLink(payee, amount, DEVICE);
     localStorage.setItem(PENDING, JSON.stringify({ upi_id: payee.upi_id, name, amount, payment_type: 'debit', payee_type: byId('category').value,
         date: isoDay(now), time: now.toTimeString().slice(0, 5), remember: choseCategory, after_balance: balanceAt, by_hand, at: now.getTime() }));
     showWaiting();
     if (link) { remind(); location.href = link; }
-};
+}
 function pending() {
     try {
         const entry = JSON.parse(localStorage.getItem(PENDING));
@@ -270,22 +274,41 @@ byId('useId').onclick = () => {
 // ── Coming back from PhonePe ──
 // PhonePe cannot send people back or say if they paid, so a notification asks instead
 const canRemind = Boolean(DEVICE) && !IS_DEMO && 'serviceWorker' in navigator && 'Notification' in window;
+const NO_REMINDER = `noReminder:${ME}`;  // ask by ourselves only once
+const BLOCKED = html`<b>Your phone is blocking notifications.</b> In its settings, open Apps, Chrome, Notifications and turn them on. If they are on already, tap the icon left of the address here, then Permissions.`;
 const worker = () => navigator.serviceWorker.getRegistration('/');
 function offerReminder() {
-    const state = canRemind ? Notification.permission : 'none', blocked = state === 'denied';
-    byId('comeBack').hidden = !canRemind || state === 'granted' || !byId('scan').hidden;
-    byId('allowBack').hidden = blocked;
-    fill('backHelp', blocked ? html`<b>Want to come back here after paying?</b> Notifications are off. In your phone’s settings, open Apps, Chrome, Notifications and turn them on. If they are on already, allow them for this site: tap the icon left of the address, then Permissions.`
-        : 'After you pay, a notification can ask if it went through. Press Paid on it and you are back here.');
+    byId('comeBack').hidden = !canRemind || Notification.permission === 'granted' || !byId('scan').hidden;
     if (canRemind && Notification.permission === 'granted') navigator.serviceWorker.register('/sw.js').catch(() => {});
 }
 byId('allowBack').onclick = async () => {
     const answer = await Notification.requestPermission();
     offerReminder();
+    if (answer === 'denied') fill('backHelp', BLOCKED);
     if (answer !== 'granted') return;
     toast('Done. A notification will bring you back after you pay.');
     if (!byId('waiting').hidden) remind();  // they left for PhonePe before allowing it
 };
+/** Asks for permission in plain words first. PhonePe opens from a fresh tap, or the browser may refuse to leave the page. */
+function askReminder(go) {
+    const dialog = openDialog('Come back after paying?', html`<p data-note>After you pay, a notification can ask “Did you pay?”. Press Paid on it and you are back here.</p>
+        <div class="dialog-foot"><button class="btn" type="button" data-no>No thanks</button><button class="btn main" type="button" data-yes>Yes, notify me</button></div>`);
+    const no = dialog.querySelector('[data-no]'), yes = dialog.querySelector('[data-yes]'), note = dialog.querySelector('[data-note]');
+    const leave = () => { dialog.close(); go(); };
+    no.onclick = () => { localStorage.setItem(NO_REMINDER, '1'); leave(); };
+    yes.onclick = async () => {
+        yes.disabled = true;
+        const answer = await Notification.requestPermission();
+        offerReminder();
+        if (answer === 'denied') localStorage.setItem(NO_REMINDER, '1');
+        note.innerHTML = toMarkup(answer === 'granted' ? html`<b>Notifications are on.</b> Pay in PhonePe, then press Paid on the notification.`
+            : answer === 'denied' ? html`${BLOCKED} You can still pay now and come back yourself.` : html`Notifications are still off. You can pay now and come back yourself.`);
+        no.hidden = true;
+        yes.disabled = false;
+        yes.textContent = 'Open PhonePe';
+        yes.onclick = leave;
+    };
+}
 async function remind() {
     const entry = pending();
     if (!entry || !canRemind || Notification.permission !== 'granted') return;
