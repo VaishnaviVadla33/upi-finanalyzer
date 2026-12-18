@@ -64,13 +64,15 @@
     const real = data.account, hasIncome = data.total_income > 0 || Boolean(real);
     byId('balanceLabel').textContent = real ? 'In your account now' : data.total_income > 0 ? 'Balance of the entries you added' : 'Total of the payments you added';
     const short = real && real.now < 0;  // an account cannot go below zero, so the balance they set is out of date
-    byId('balance').textContent = money(real ? Math.max(0, real.now) : data.total_income > 0 ? data.balance : data.total_expenses);
+    const missingIn = !real && data.total_income > 0 && data.balance < 0;  // more went out than came in: some money in was never added
+    byId('balance').textContent = missingIn ? 'Not known' : money(real ? Math.max(0, real.now) : data.total_income > 0 ? data.balance : data.total_expenses);
     byId('setBalance').textContent = real ? 'Update balance' : 'Set real balance';
     byId('setBalance').onclick = () => askBalance(real);
     byId('balanceNote').hidden = !real && !data.total_income;
     if (!real && data.total_income) {
         const fromNow = now.in - now.out - data.savings.month, earlier = data.balance - fromNow, name = monthName(now.month, true).split(' ')[0];
-        fill('balanceNote', html`<p class="soft small">${fromNow >= 0 ? `${money(fromNow)} left from ${name}, and ${money(earlier)} from earlier months.`
+        fill('balanceNote', missingIn ? html`<p class="message bad"><b>Some money in is missing.</b> Your entries have ${money(-data.balance)} more going out than coming in. Press Set real balance to fix this.</p>`
+            : html`<p class="soft small">${fromNow >= 0 ? `${money(fromNow)} left from ${name}, and ${money(earlier)} from earlier months.`
             : `${name} has used ${money(-fromNow)} of your money from earlier months.`}</p>`);
     }
     if (real) {
@@ -128,7 +130,7 @@
             <div><dt>Added this year</dt><dd>${money(saved.year)}${saved.year_target ? html` <small class="soft">of ${money(saved.year_target)}</small>` : ''}</dd></div></dl>` : ''}
         <div class="row">${saved.moves.length ? html`<button class="btn small" type="button" id="everyMonth">See every month</button>` : ''}
             ${goal && !IS_DEMO ? html`<button class="btn small" type="button" id="emailGoal">Email me this</button>` : ''}</div>`);
-    byId('moveIn').onclick = () => askSavings('in', saved, real);
+    byId('moveIn').onclick = () => askSavings('in', saved, real, real ? real.now : data.total_income > 0 ? data.balance : null);
     if (byId('takeOut')) byId('takeOut').onclick = () => askSavings('out', saved, real);
     if (byId('everyMonth')) byId('everyMonth').onclick = () => showSavings(saved);
     if (byId('emailGoal')) byId('emailGoal').onclick = event => send(event.target, '/api/send-savings-email', 'POST', {});
@@ -140,7 +142,7 @@
             <span class="soft">${money(a.current)} spent, ${a.type} limit ${money(a.limit)}</span></li>`)}</ul>`);
 })();
 
-function askSavings(kind, saved, real) {
+function askSavings(kind, saved, real, most) {
     const into = kind === 'in';
     const dialog = openDialog(into ? 'Move to savings' : 'Take out of savings', html`<form class="form">
         <p>${into ? 'Put the money anywhere you like, such as another account, a deposit or a piggy bank. Then note it here.' : `You have ${money(saved.total)} in savings.`}</p>
@@ -153,8 +155,8 @@ function askSavings(kind, saved, real) {
     dialog.querySelector('form').onsubmit = async event => {
         event.preventDefault();
         const button = event.submitter, amount = Number(byId('saveAmount').value), date = byId('saveDate').value;
-        if (into && real && date >= real.at.slice(0, 10) && amount > real.now) {
-            toast(`You have ${money(Math.max(0, real.now))} in your account. If you have more, update your balance first.`, true);
+        if (into && most != null && amount > most && (!real || date >= real.at.slice(0, 10))) {
+            toast(`${real ? 'You have' : 'Your entries show'} ${money(Math.max(0, most))} in your account. If you have more, ${real ? 'update your' : 'set your real'} balance first.`, true);
             return askBalance(real);
         }
         if ((await send(button, '/api/savings', 'POST', { kind, amount, date })).success) location.reload();

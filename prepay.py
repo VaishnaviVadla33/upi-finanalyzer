@@ -69,7 +69,7 @@ def check(payee, amount, transactions, settings, now=None):
     in_account = ledger.account(transactions, ledger.real_balance(settings), ledger.savings_moves(settings))
     messages.sort(key=lambda m: -LEVELS.index(m["level"]))
     return {"name": name, "category": category, "level": messages[0]["level"] if messages else "ok", "messages": messages,
-            "in_account": in_account["now"] if in_account else None,
+            "in_account": ledger.available(transactions, settings),
             "balance_at": in_account["at"] if in_account else ""}
 
 
@@ -97,6 +97,12 @@ def check_budget(say, payee, amount, transactions, settings, now):
         say("stop", f"You have about {rupees(max(0, left['now'] + amount))} in your account, so PhonePe cannot pay this. If you have more, update your balance.", word="Not enough money")
     elif left:
         say("careful" if left["now"] < amount else "ok", f"About {rupees(left['now'])} left in your account after this.", "/dashboard")
+
+    else:
+        most = ledger.available(transactions, settings)
+        if most is not None and amount > most:
+            say("stop", f"{f'Your entries add up to {rupees(most)}' if most > 0 else 'Your entries show no money left'}, so you cannot pay {rupees(amount)}. "
+                        "If your account has more, set your real balance.", word="Not enough money")
 
     limits = [limit for limit in ledger.limits_in_use(after, settings, now) if limit["category"] in ("all", payee["category"])]
     for limit in limits:

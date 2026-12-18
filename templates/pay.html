@@ -164,7 +164,7 @@ function showPayment(result) {
 }
 function setButtons(level) {
     const stop = level === 'stop', tooMuch = notEnough();
-    byId('payNow').textContent = tooMuch ? 'Update my balance' : !DEVICE && !IS_DEMO ? (stop ? 'Pay on my phone anyway' : 'I’ll pay on my phone') : stop ? 'Pay anyway with PhonePe' : 'Pay with PhonePe';
+    byId('payNow').textContent = tooMuch ? (balanceAt ? 'Update my balance' : 'Set my real balance') : !DEVICE && !IS_DEMO ? (stop ? 'Pay on my phone anyway' : 'I’ll pay on my phone') : stop ? 'Pay anyway with PhonePe' : 'Pay with PhonePe';
     byId('payNow').classList.toggle('main', !stop || tooMuch);
     byId('cancel').classList.toggle('main', stop && !tooMuch);
 }
@@ -198,7 +198,7 @@ byId('payHelp').onclick = async event => {
 byId('payNow').onclick = async () => {
     // Someone can press this before the last amount they typed was checked
     if (byId('amount').value !== checked) { clearTimeout(checkTimer); await check(); }
-    if (notEnough()) return askBalance({ now: inAccount }, check);
+    if (notEnough()) return askBalance(balanceAt ? { now: inAccount } : null, check);
     const amount = Number(byId('amount').value), name = byId('name').value.trim();
     const wrong = !(amount > 0) ? 'amount' : !name ? 'name' : null;
     if (wrong) {

@@ -65,6 +65,21 @@ class PayTests(unittest.TestCase):
         self.assertEqual(look(300, [], settings)["in_account"], 200)
         self.assertIsNone(look(300)["in_account"])
 
+    def test_entries_are_the_limit_without_a_real_balance(self):
+        entries = [paid("Pay", 40398, "2026-03-01", kind="credit")]
+        first = look(50000, entries)
+        self.assertEqual((first["messages"][0]["word"], first["level"], first["in_account"]), ("Not enough money", "stop", 40398))
+        self.assertIn("set your real balance", first["messages"][0]["text"])
+        self.assertNotIn("Not enough money", str(look(40398, entries)))
+        # Nothing is known about the account when only payments were added
+        self.assertIsNone(look(50000, [paid("Shop", 90, "2026-03-01")])["in_account"])
+        # A real balance decides once it is set
+        self.assertNotIn("Not enough money", str(look(50000, entries, {"real_balance": {"amount": 60000.0, "at": "2026-03-17 09:00"}})))
+
+    def test_entries_below_zero_are_not_shown(self):
+        rows = ledger.with_balance([paid("Pay", 100, "2026-03-01", kind="credit"), paid("Shop", 900, "2026-03-02")])
+        self.assertEqual([row["balance"] for row in rows], [100, None])
+
     def test_a_balance_below_zero_is_not_shown(self):
         rows = ledger.with_balance([paid("Shop", 900, "2026-03-18")], {"amount": 500.0, "at": "2026-03-17 09:00"})
         self.assertIsNone(rows[0]["balance"])

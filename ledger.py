@@ -57,8 +57,9 @@ def with_balance(transactions, real=None, moves=()):
         offset = real["amount"] - balance_at(result, real["at"])
         for row in result:
             row["balance"] = round(row["balance"] + offset, 2) if moment(row) > real["at"] else None
-            if row["balance"] is not None and row["balance"] < 0:
-                row["balance"] = None  # an account cannot hold less than nothing: money that came in was not added
+    for row in result:
+        if row["balance"] is not None and row["balance"] < 0:
+            row["balance"] = None  # an account cannot hold less than nothing: money that came in was not added
     return [row for row in result if "kind" not in row]
 
 
@@ -100,6 +101,17 @@ def account(transactions, real, moves=()):
             "added": round(added, 2), "spent": round(spent, 2),
             # Above zero: money left the account that is not in the entries. Adding an old receipt makes it smaller.
             "missing": round(before - real["amount"], 2)}
+
+
+def available(transactions, settings):
+    """The most that can be paid or saved now: the real account, or else what the entries add up to. None if neither is known."""
+    moves = savings_moves(settings)
+    in_account = account(transactions, real_balance(settings), moves)
+    if in_account:
+        return in_account["now"]
+    if any(t["payment_type"] == "credit" for t in transactions):
+        return round(sum(signed(t) for t in transactions) - moved(moves), 2)
+    return None  # only payments were added, so nothing says how much money there is
 
 
 def real_balance(settings):
@@ -220,12 +232,12 @@ def check_goals(transactions, settings, now=None):
     put_away = moved(moves, now.strftime("%Y-%m"))
     if goal.get("enabled") and target > 0:
         # Only money that was moved is saved. What is left of this month's money could still be moved
-        can_save, in_account = None, account(transactions, real_balance(settings), moves)
+        can_save, most = None, available(transactions, settings)
         if known:
             can_save = money["amount"] - money["spent"] - put_away
-        if in_account:
+        if most is not None:
             # Payments can be missing from the entries, so never offer more than the account holds
-            can_save = in_account["now"] if can_save is None else min(can_save, in_account["now"])
+            can_save = most if can_save is None else min(can_save, most)
         progress = {
             "can_save": None if can_save is None else round(max(0, can_save), 2),
             "target": target, "current": put_away, "income": money["amount"], "expenses": money["spent"],

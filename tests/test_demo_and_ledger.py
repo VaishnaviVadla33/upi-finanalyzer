@@ -47,7 +47,7 @@ class LedgerTests(unittest.TestCase):
                     "spending_alerts": [{"id": "a", "type": "monthly", "limit": 30, "category": "Food"},
                                         {"id": "b", "type": "daily", "limit": 1, "category": "all"},
                                         {"id": "c", "type": "monthly", "limit": 1, "category": "Food", "enabled": False}]}
-        rows = [entry("2026-01-02", 30), entry("2025-12-31", 500), entry("2026-01-01", 80, "credit")]
+        rows = [entry("2026-01-02", 30), entry("2025-12-31", 500), entry("2025-12-30", 500, "credit"), entry("2026-01-01", 80, "credit")]
         progress, reached, has_income = ledger.check_goals(rows, settings, self.NOW)
         self.assertEqual((progress["current"], progress["can_save"], progress["status"]), (0, 50, "in_progress"))
         self.assertEqual([a["id"] for a in reached], ["a"])
