@@ -9,9 +9,12 @@
 <div class="pay">
     <section class="sheet form" id="waiting" hidden aria-labelledby="waitingTitle">
         <div><h2 id="waitingTitle">Did the payment go through?</h2><p class="soft" id="waitingFor"></p></div>
+        <div id="byHand" hidden></div>
         <p>Look for “Payment successful” in PhonePe. Nothing is saved until you press Paid.</p>
         <div class="pay-buttons"><button class="btn main" type="button" id="paid">Paid</button>
             <button class="btn" type="button" id="notPaid">Not paid</button></div>
+        <div id="declined" hidden><p class="small soft">Did PhonePe decline it? No money was taken. You can pay with the UPI ID instead.</p>
+            <p><button class="btn small" type="button" id="useId">Pay with the UPI ID</button></p></div>
     </section>
 
     <section class="sheet form" id="scan" aria-label="Scan a QR">
@@ -155,8 +158,7 @@ function showPayment(result) {
     fill('payHelp', IS_DEMO ? 'The demo does not open PhonePe, so no money moves.'
         : !DEVICE ? html`<p>PhonePe opens only on a phone. Here, pay by scanning the same QR in PhonePe on your phone.</p>`
         : html`<p>${payee.shop ? 'PhonePe opens with the amount filled in. Check the name and amount there, then enter your PIN.'
-            : 'This looks like a personal QR. PhonePe may refuse it. If so, copy the UPI ID and pay it in PhonePe, or scan the QR there.'}</p>
-            <p><button class="btn small" type="button" id="copyId">Copy UPI ID</button></p>`);
+            : 'This is a personal QR, and PhonePe does not let other apps fill in payments to a person. The next button copies the UPI ID, so you can paste it in PhonePe.'}</p>`);
     setButtons('ok');
     show('payment');
     check();
@@ -164,7 +166,7 @@ function showPayment(result) {
 }
 function setButtons(level) {
     const stop = level === 'stop', tooMuch = notEnough();
-    byId('payNow').textContent = tooMuch ? (balanceAt ? 'Update my balance' : 'Set my real balance') : !DEVICE && !IS_DEMO ? (stop ? 'Pay on my phone anyway' : 'I’ll pay on my phone') : stop ? 'Pay anyway with PhonePe' : 'Pay with PhonePe';
+    byId('payNow').textContent = tooMuch ? (balanceAt ? 'Update my balance' : 'Set my real balance') : !DEVICE && !IS_DEMO ? (stop ? 'Pay on my phone anyway' : 'I’ll pay on my phone') : !payee.shop && !IS_DEMO ? 'Copy UPI ID and open PhonePe' : stop ? 'Pay anyway with PhonePe' : 'Pay with PhonePe';
     byId('payNow').classList.toggle('main', !stop || tooMuch);
     byId('cancel').classList.toggle('main', stop && !tooMuch);
 }
@@ -189,10 +191,17 @@ const checkSoon = () => { clearTimeout(checkTimer); checkNumber++; checkTimer = 
 byId('amount').oninput = () => { byId('amount').removeAttribute('aria-invalid'); checkSoon(); };
 byId('name').oninput = () => { typedName = true; byId('name').removeAttribute('aria-invalid'); checkSoon(); };
 byId('category').onchange = () => { choseCategory = true; checkSoon(); };
-byId('payHelp').onclick = async event => {
-    if (!event.target.closest('#copyId')) return;
-    try { await navigator.clipboard.writeText(payee.upi_id); toast('UPI ID copied.'); } catch { toast('Could not copy. Press and hold the UPI ID instead.', true); }
-};
+async function copyId(upiId) {
+    let copied = await navigator.clipboard?.writeText(upiId).then(() => true, () => false);
+    if (!copied) {  // some browsers allow only the older way
+        const box = Object.assign(document.createElement('textarea'), { value: upiId, readOnly: true });
+        document.body.append(box);
+        box.select();
+        copied = document.execCommand('copy');
+        box.remove();
+    }
+    toast(copied ? 'UPI ID copied.' : 'Could not copy. Press and hold the UPI ID instead.', !copied);
+}
 
 // ── Paying ──
 byId('payNow').onclick = async () => {
@@ -206,10 +215,12 @@ byId('payNow').onclick = async () => {
         byId(wrong).focus();
         return toast(wrong === 'amount' ? 'Enter the amount first.' : 'Type the shop or person’s name first.', true);
     }
-    const now = new Date(), link = IS_DEMO ? null : phonePeLink(payee, amount, DEVICE);
+    const now = new Date(), by_hand = Boolean(DEVICE && !IS_DEMO && !payee.shop);
+    const link = IS_DEMO ? null : by_hand ? openPhonePe(DEVICE) : phonePeLink(payee, amount, DEVICE);
     localStorage.setItem(PENDING, JSON.stringify({ upi_id: payee.upi_id, name, amount, payment_type: 'debit', payee_type: byId('category').value,
-        date: isoDay(now), time: now.toTimeString().slice(0, 5), remember: choseCategory, after_balance: balanceAt, at: now.getTime() }));
+        date: isoDay(now), time: now.toTimeString().slice(0, 5), remember: choseCategory, after_balance: balanceAt, by_hand, at: now.getTime() }));
     showWaiting();
+    if (by_hand) await copyId(payee.upi_id);
     if (link) location.href = link;
 };
 function pending() {
@@ -222,14 +233,28 @@ function showWaiting() {
     const entry = pending();
     if (!entry) return show('scan');
     byId('waitingFor').textContent = `${money(entry.amount)} to ${entry.name}, ${dayName(entry.date)}, ${clock(entry.time)}`;
+    byId('byHand').hidden = !entry.by_hand;
+    byId('declined').hidden = entry.by_hand || !DEVICE || IS_DEMO;
+    if (entry.by_hand) fill('byHand', html`<ol class="pay-steps"><li>In PhonePe, choose to pay a UPI ID.</li><li>Paste <b>${entry.upi_id}</b>.</li>
+            <li>Check the name, enter <b>${money(entry.amount)}</b> and pay.</li></ol>
+        <p class="small soft">Or scan the same QR with PhonePe’s own scanner.</p>
+        <p class="pay-buttons"><button class="btn small" type="button" data-copy>Copy UPI ID</button><a class="btn small" href="${openPhonePe(DEVICE) || '#'}">Open PhonePe</a></p>`);
     show('waiting');
 }
+byId('byHand').onclick = event => { if (event.target.closest('[data-copy]')) copyId(pending()?.upi_id || ''); };
+byId('useId').onclick = () => {
+    const entry = pending();
+    if (!entry) return finish();
+    localStorage.setItem(PENDING, JSON.stringify({ ...entry, by_hand: true }));
+    showWaiting();
+    copyId(entry.upi_id);
+};
 function finish() {
     localStorage.removeItem(PENDING);
     show('scan');
 }
 byId('paid').onclick = async event => {
-    const { at, ...entry } = pending() || {};
+    const { at, by_hand, ...entry } = pending() || {};
     if (!at) return finish();
     let result = await send(event.target, '/api/save-transaction', 'POST', entry);
     if (result.duplicates) {

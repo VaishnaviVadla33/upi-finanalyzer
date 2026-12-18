@@ -398,6 +398,9 @@ dialog::backdrop { background: rgb(13 19 48 / .6); }
 .viewfinder i { position: absolute; inset: 14%; border: 3px solid var(--foil); }
 .pay-buttons { display: flex; flex-wrap: wrap; gap: .6rem; }
 .pay-buttons .btn { flex: 1 1 11rem; }
+.pay-steps { margin: 0 0 .8rem; padding-left: 1.3rem; list-style: decimal; }
+.pay-steps li { margin-bottom: .4rem; }
+.pay-steps b { overflow-wrap: anywhere; }
 input.pay-amount:not([type=checkbox]) { font-family: var(--print); font-size: 2rem; min-height: 4rem; }
 .checks { list-style: none; margin: 0; padding: 0; display: grid; gap: .5rem; }
 .checks li { display: grid; grid-template-columns: auto 1fr; gap: .6rem; padding: .6rem .8rem; border-left: 5px solid var(--in); background: var(--paper-shade); }
