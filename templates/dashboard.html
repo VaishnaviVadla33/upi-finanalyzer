@@ -63,18 +63,24 @@
     // People who only add payments they make would see a meaningless negative balance
     const real = data.account, hasIncome = data.total_income > 0 || Boolean(real);
     byId('balanceLabel').textContent = real ? 'In your account now' : data.total_income > 0 ? 'Balance of the entries you added' : 'Total of the payments you added';
-    byId('balance').textContent = money(real ? real.now : data.total_income > 0 ? data.balance : data.total_expenses);
-    byId('balance').classList.toggle('out', Boolean(real && real.now < 0));
+    const short = real && real.now < 0;  // an account cannot go below zero, so the balance they set is out of date
+    byId('balance').textContent = money(real ? Math.max(0, real.now) : data.total_income > 0 ? data.balance : data.total_expenses);
     byId('setBalance').textContent = real ? 'Update balance' : 'Set real balance';
     byId('setBalance').onclick = () => askBalance(real);
-    byId('balanceNote').hidden = !real;
+    byId('balanceNote').hidden = !real && !data.total_income;
+    if (!real && data.total_income) {
+        const fromNow = now.in - now.out - data.savings.month, earlier = data.balance - fromNow, name = monthName(now.month, true).split(' ')[0];
+        fill('balanceNote', html`<p class="soft small">${fromNow >= 0 ? `${money(fromNow)} left from ${name}, and ${money(earlier)} from earlier months.`
+            : `${name} has used ${money(-fromNow)} of your money from earlier months.`}</p>`);
+    }
     if (real) {
         const [day, time] = real.at.split(' '), changed = real.added || real.spent || real.saved;
         const gap = Math.abs(real.missing) >= 1 ? html`<p class="message">${real.missing > 0
             ? html`<b>${money(real.missing)} left your account without an entry</b> before then. Add those receipts if you have them, or leave it: the balance stays right either way.`
             : html`<b>${money(-real.missing)} came in without an entry</b> before then.`}</p>` : '';
         fill('balanceNote', html`<p class="soft small">You set ${money(real.amount)} on ${dayName(day)}, ${clock(time)}${changed
-            ? `. Since then: ${money(real.added)} in, ${money(real.spent)} out${real.saved > 0 ? `, ${money(real.saved)} moved to savings` : real.saved < 0 ? `, ${money(-real.saved)} taken out of savings` : ''}.` : '. Payments after that change it.'} Payments dated before then are already in it, so they do not.</p>${gap}`);
+            ? `. Since then: ${money(real.added)} in, ${money(real.spent)} out${real.saved > 0 ? `, ${money(real.saved)} moved to savings` : real.saved < 0 ? `, ${money(-real.saved)} taken out of savings` : ''}.` : '. Payments after that change it.'} Payments dated before then are already in it, so they do not.</p>
+            ${short ? html`<p class="message bad"><b>This balance is out of date.</b> Your payments since then are ${money(-real.now)} more than you had, so some money came in that is not here. Press Update balance.</p>` : gap}`);
     }
     byId('entryCount').textContent = data.transaction_count ? plural(data.transaction_count, 'entry', 'entries') : '';
     byId('start').hidden = data.transaction_count > 0;
@@ -87,11 +93,12 @@
     if (real && data.recent_transactions.some(t => t.balance === null)) {
         byId('ledger').insertAdjacentHTML('afterend', toMarkup(html`<p class="soft small passbook-foot">No balance is shown for entries before you set your real balance.</p>`));
     }
+    const left = now.in - now.out - data.savings.month;
     byId('monthTitle').textContent = monthName(now.month, true);
     fill('month', html`<div><dt>Money in</dt><dd class="in">${money(now.in)}</dd></div>
         <div><dt>Money out</dt><dd class="out">${money(now.out)}</dd></div>
         ${data.savings.month ? html`<div><dt>${data.savings.month > 0 ? 'Moved to savings' : 'Taken out of savings'}</dt><dd>${money(Math.abs(data.savings.month))}</dd></div>` : ''}
-        ${now.in && !real ? html`<div><dt>Kept so far</dt><dd>${money(now.in - now.out)}</dd></div>` : ''}
+        ${now.in && (!real || left <= real.now) ? html`<div><dt><b>${left < 0 ? 'More out than in' : `Left from ${monthName(now.month)}`}</b></dt><dd class="${left < 0 ? 'out' : ''}">${money(Math.abs(left))}</dd></div>` : ''}
         <div><dt class="soft">Money out, all of ${monthName(before.month)}</dt><dd class="soft">${money(before.out)}</dd></div>`);
     byId('today').hidden = !data.transaction_count;
     const { safe, forecast, bills, month_end: end } = data.plan, usual = safe.source === 'usual', next = bills.find(b => b.late <= 10);
@@ -100,22 +107,22 @@
             : real && safe.left > real.now ? html`<dd class="${real.now > 0 ? 'in' : 'out'}">${money(Math.max(0, real.now))}</dd><small>all that is in your account</small>`
             : html`<dd class="${safe.left < 0 ? 'out' : 'in'}">${money(safe.left)}</dd><small>${safe.left < 0 ? `over today’s ${money(safe.share)}` : usual ? 'after bills' : 'after bills and savings'}</small>`}</div>
         <div><dt>Next bill</dt>${next ? html`<dd>${money(next.amount)}</dd><small>${next.name}, ${next.late ? 'expected' : 'due'} ${dayName(next.due)}</small>` : html`<dd>None</dd><small>Found after three repeats</small>`}</div>
-        <div class="wide"><dt>${usual && forecast ? `Heading ${forecast.keep < 0 ? 'above' : 'below'} your usual` : forecast && forecast.keep < 0 ? 'Likely to be short' : 'Likely to keep'}</dt>${forecast ? html`<dd class="${forecast.keep < 0 ? 'out' : ''}">${money(Math.abs(forecast.keep))}</dd><small>by ${dayName(end)}</small>` : html`<dd>₹-</dd><small>Needs two weeks of entries</small>`}</div>
+        <div class="wide"><dt>${usual && forecast ? `Heading ${forecast.keep < 0 ? 'above' : 'below'} your usual` : forecast && forecast.keep < 0 ? 'Likely to be short' : 'Likely left over'}</dt>${forecast ? html`<dd class="${forecast.keep < 0 ? 'out' : ''}">${money(Math.abs(forecast.keep))}</dd><small>by ${dayName(end)}</small>` : html`<dd>₹-</dd><small>Needs two weeks of entries</small>`}</div>
         <div class="wide" style="align-self:center"><a class="btn" href="/plan">${icon('plan')} See the plan</a></div>`);
     monthChart('trend', data.months);
     barList('categories', Object.entries(data.month_categories).map(([name, value]) => [categoryLabel(name), value]));
 
     const goal = data.savings_progress, saved = data.savings, thisMonth = monthName(now.month);
-    fill('goal', html`${goal ? html`<div><p><b class="num">${money(goal.current)}</b> saved of ${money(goal.target)} in ${thisMonth}</p>
-            <div class="meter ${goal.current < 0 ? 'over' : ''}"><i style="width:${Math.max(0, Math.min(100, goal.percentage))}%"></i></div>
-            ${goal.moved > 0 ? html`<p class="soft small">${money(goal.moved)} moved to savings${goal.current > goal.moved ? `, ${money(goal.current - goal.moved)} still in your account` : ''}.</p>` : ''}
-            <p class="soft small">${goal.status === 'achieved' ? 'You reached this month’s goal.' : goal.current < 0 ? 'You have spent more than this month’s money.' : `${money(goal.remaining)} to go this month.`} Starts again on the 1st.</p>
-            ${goal.capped ? html`<p class="soft small">Your entries say you kept more, but it is not in your account. Payments you did not add took the rest.</p>` : ''}</div>`
-        : data.goal_on ? html`<p class="soft">Move money to savings to see your progress, or <a href="/plan">set an amount for the month</a>.</p>`
+    fill('goal', html`${goal ? html`<div><p><b class="num">${money(Math.max(0, goal.current))}</b> saved of ${money(goal.target)} in ${thisMonth}</p>
+            <div class="meter"><i style="width:${Math.max(0, Math.min(100, goal.percentage))}%"></i></div>
+            <p class="soft small">${goal.status === 'achieved' ? 'You reached this month’s goal.' : `${money(goal.remaining)} to go.`} Starts again on the 1st.</p>
+            ${goal.current < 0 ? html`<p class="soft small">You took out ${money(-goal.current)} more than you moved in this month.</p>` : ''}</div>
+            ${goal.can_save ? html`<p class="message">You can still save <b>${money(goal.can_save)}</b> from what is left this month.</p>` : ''}`
         : html`<p class="soft">Choose an amount to keep each month.</p>`}
         <div class="pay-buttons"><button class="btn main" type="button" id="moveIn">Move to savings</button>
             ${saved.total > 0 ? html`<button class="btn" type="button" id="takeOut">Take out</button>` : ''}</div>
         ${saved.moves.length ? html`<dl class="facts"><div><dt><b>In savings now</b></dt><dd class="in">${money(saved.total)}</dd></div>
+            <div><dt>Saved in ${thisMonth}</dt><dd>${money(saved.month)}</dd></div>
             <div><dt>Moved in, all time</dt><dd>${money(saved.put)}</dd></div>
             <div><dt>Taken out, all time</dt><dd>${money(saved.taken)}</dd></div>
             <div><dt>Added this year</dt><dd>${money(saved.year)}${saved.year_target ? html` <small class="soft">of ${money(saved.year_target)}</small>` : ''}</dd></div></dl>` : ''}
@@ -146,8 +153,10 @@ function askSavings(kind, saved, real) {
     dialog.querySelector('form').onsubmit = async event => {
         event.preventDefault();
         const button = event.submitter, amount = Number(byId('saveAmount').value), date = byId('saveDate').value;
-        if (into && real && date >= real.at.slice(0, 10) && amount > real.now
-            && !await ask('Move more than is in your account?', `Your balance here is ${money(real.now)}. If that is out of date, update it first.`, 'Move anyway')) return;
+        if (into && real && date >= real.at.slice(0, 10) && amount > real.now) {
+            toast(`You have ${money(Math.max(0, real.now))} in your account. If you have more, update your balance first.`, true);
+            return askBalance(real);
+        }
         if ((await send(button, '/api/savings', 'POST', { kind, amount, date })).success) location.reload();
     };
     byId('saveAmount').focus();
@@ -168,21 +177,5 @@ function showSavings(saved) {
     });
 }
 
-function askBalance(real) {
-    const dialog = openDialog('Your real balance', html`<form class="form" id="balanceForm">
-        <p>Payments you never added make the total here wrong. Check your balance in PhonePe or your bank app and type it here.
-            From now on, payments you add count from this amount.</p>
-        <div class="field"><label for="realAmount">Money in your account now (₹)</label>
-            <input id="realAmount" type="number" min="0" step="0.01" inputmode="decimal" required value="${real ? real.now : ''}"></div>
-        <p class="soft small">Your entries stay as they are, so your spending charts do not change.</p>
-        <div class="dialog-foot">${real ? html`<button class="btn" type="button" id="forget">Stop using it</button>` : ''}
-            <button class="btn main" type="submit">Save balance</button></div></form>`);
-    const save = async (button, amount) => {
-        if ((await send(button, '/api/user-settings/real-balance', 'PUT', { amount })).success) location.reload();
-    };
-    dialog.querySelector('#balanceForm').onsubmit = event => { event.preventDefault(); save(event.submitter, byId('realAmount').value); };
-    if (real) dialog.querySelector('#forget').onclick = event => save(event.target, '');
-    byId('realAmount').focus();
-}
 </script>
 {% endblock %}

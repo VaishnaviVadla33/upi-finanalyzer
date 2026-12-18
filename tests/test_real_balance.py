@@ -49,14 +49,10 @@ class AccountTests(unittest.TestCase):
 class GoalTests(unittest.TestCase):
     SETTINGS = {"monthly_money": 500, "savings_goal": {"monthly_target": 500, "enabled": True}}
 
-    def test_cannot_keep_more_than_is_in_the_account(self):
-        goal = ledger.check_goals([], dict(self.SETTINGS, real_balance={"amount": 10.0, "at": "2026-03-17 09:00"}), NOW)[0]
-        self.assertEqual((goal["current"], goal["capped"], goal["status"]), (10, True, "in_progress"))
-
-    def test_entries_decide_when_the_account_has_enough(self):
-        goal = ledger.check_goals([], dict(self.SETTINGS, real_balance={"amount": 9000.0, "at": "2026-03-17 09:00"}), NOW)[0]
-        self.assertEqual((goal["current"], goal["capped"], goal["status"]), (500, False, "achieved"))
-        self.assertFalse(ledger.check_goals([], self.SETTINGS, NOW)[0]["capped"])
+    def test_cannot_offer_to_save_more_than_is_in_the_account(self):
+        for amount, expected in ((10.0, 10), (9000.0, 500)):
+            options = dict(self.SETTINGS, real_balance={"amount": amount, "at": "2026-03-17 09:00"})
+            self.assertEqual(ledger.check_goals([], options, NOW)[0]["can_save"], expected)
 
 
 class PayTests(unittest.TestCase):
@@ -66,6 +62,12 @@ class PayTests(unittest.TestCase):
         self.assertEqual(look(300, [], settings)["level"], "stop")
         self.assertIn("About ₹150 left in your account", str(look(50, [], settings)["messages"]))
         self.assertNotIn("No budget is set", str(look(50, [], settings)))
+        self.assertEqual(look(300, [], settings)["in_account"], 200)
+        self.assertIsNone(look(300)["in_account"])
+
+    def test_a_balance_below_zero_is_not_shown(self):
+        rows = ledger.with_balance([paid("Shop", 900, "2026-03-18")], {"amount": 500.0, "at": "2026-03-17 09:00"})
+        self.assertIsNone(rows[0]["balance"])
 
 
 class RouteTests(unittest.TestCase):
@@ -94,6 +96,27 @@ class RouteTests(unittest.TestCase):
         new = dict(old, date="2099-01-01")  # after the balance was set
         self.assertNotIn("before you set", self.client.post("/api/save-transaction", json=new).get_json()["message"])
         self.assertEqual(self.client.get("/api/dashboard-data").get_json()["data"]["account"]["now"], 210)
+
+    def test_paying_in_the_same_minute_as_setting_the_balance(self):
+        self.put("1500")
+        at = self.client.post("/api/pay/check", json={"upi_id": "a@bank", "amount": 900}).get_json()["balance_at"]
+        first = self.client.post("/api/pay/check", json={"upi_id": "a@bank", "amount": 2000}).get_json()["messages"][0]
+        self.assertEqual(first["word"], "Not enough money")
+        entry = {"name": "Shop", "amount": 900, "payment_type": "debit", "payee_type": "Other", "upi_id": "a@bank",
+                 "date": at[:10], "time": at[11:16], "after_balance": at}
+        message = self.client.post("/api/save-transaction", json=entry).get_json()["message"]
+        self.assertNotIn("before you set", message)
+        account = lambda: self.client.get("/api/dashboard-data").get_json()["data"]["account"]
+        self.assertEqual((account()["now"], account()["spent"]), (600, 900))
+        self.put("600")  # a newer balance already includes that payment
+        self.assertEqual((account()["now"], account()["spent"]), (600, 0))
+
+    def test_a_made_up_balance_time_is_ignored(self):
+        self.put("1500")
+        entry = {"name": "Shop", "amount": 900, "payment_type": "debit", "payee_type": "Other", "date": "2026-01-01", "time": "10:00",
+                 "after_balance": "2026-01-01 10:00:99"}
+        self.client.post("/api/save-transaction", json=entry)
+        self.assertEqual(self.client.get("/api/dashboard-data").get_json()["data"]["account"]["now"], 1500)
 
     def test_bad_amounts(self):
         for amount in ("-5", "abc", "1e12", "nan"):

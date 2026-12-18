@@ -868,6 +868,10 @@ def save_entries(rows):
 
     email, saved = session['user_email'], 0
     try:
+        real = ledger.real_balance(load_settings(email)) if any(row.get('after_balance') for row in rows) else None
+        for row, entry in zip(rows, entries):
+            if real and row.get('after_balance') == real['at']:
+                entry['after_balance'] = real['at']
         before, adding = load_transactions(email), [as_shown(entry) for entry in entries]
         found = find_duplicates(adding, before)
         duplicates = [dict(match, index=i) for i, match in enumerate(found) if match and not rows[i].get('allow_duplicate')]

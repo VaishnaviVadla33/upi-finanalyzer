@@ -33,6 +33,7 @@ def clean_transaction(doc_id, data, payment_type):
         "time": data.get("time") or (when.strftime("%H:%M") if when else ""),
         "utr": data.get("utr") or "",
         "upi_id": data.get("upi_id") or "",
+        "after_balance": data.get("after_balance") or "",
     }
 
 
@@ -56,6 +57,8 @@ def with_balance(transactions, real=None, moves=()):
         offset = real["amount"] - balance_at(result, real["at"])
         for row in result:
             row["balance"] = round(row["balance"] + offset, 2) if moment(row) > real["at"] else None
+            if row["balance"] is not None and row["balance"] < 0:
+                row["balance"] = None  # an account cannot hold less than nothing: money that came in was not added
     return [row for row in result if "kind" not in row]
 
 
@@ -73,7 +76,10 @@ def moved(moves, period=""):
 
 def moment(transaction):
     """"2026-12-18 14:05", to compare an entry with the time a real balance was given."""
-    return f"{transaction['date']} {transaction['time'] or '00:00'}"
+    when = f"{transaction['date']} {transaction['time'] or '00:00'}"
+    # Entries have no seconds. A scanned payment remembers the balance it came after, for when both are in one minute
+    after = transaction.get("after_balance") or ""
+    return after + "1" if after.startswith(when) else when
 
 
 def balance_at(rows, at):
@@ -212,22 +218,19 @@ def check_goals(transactions, settings, now=None):
     target = goal.get("monthly_target") or 0
     moves = savings_moves(settings)
     put_away = moved(moves, now.strftime("%Y-%m"))
-    if goal.get("enabled") and target > 0 and (known or put_away > 0):
-        kept, capped = put_away, False
+    if goal.get("enabled") and target > 0:
+        # Only money that was moved is saved. What is left of this month's money could still be moved
+        can_save, in_account = None, account(transactions, real_balance(settings), moves)
         if known:
-            kept = round(money["amount"] - money["spent"], 2)
-            # Payments that were never added are not in "spent", so this month can only have kept what is still in the
-            # account and what was moved to savings
-            in_account = account(transactions, real_balance(settings), moves)
-            most = round(in_account["now"] + put_away, 2) if in_account else kept
-            capped = kept > most
-            # Money already in savings stays saved, whatever the entries say
-            kept = max(min(kept, most), put_away) if put_away > 0 else min(kept, most)
+            can_save = money["amount"] - money["spent"] - put_away
+        if in_account:
+            # Payments can be missing from the entries, so never offer more than the account holds
+            can_save = in_account["now"] if can_save is None else min(can_save, in_account["now"])
         progress = {
-            "capped": capped, "moved": put_away,
-            "target": target, "current": kept, "income": money["amount"], "expenses": money["spent"],
-            "percentage": kept / target * 100, "remaining": max(target - kept, 0),
-            "status": "achieved" if kept >= target else "negative" if kept < 0 else "in_progress",
+            "can_save": None if can_save is None else round(max(0, can_save), 2),
+            "target": target, "current": put_away, "income": money["amount"], "expenses": money["spent"],
+            "percentage": put_away / target * 100, "remaining": round(max(target - put_away, 0), 2),
+            "status": "achieved" if put_away >= target else "negative" if put_away < 0 else "in_progress",
         }
     reached = [limit for limit in limits_in_use(transactions, settings, now) if limit["current"] >= limit["limit"]]
     return progress, reached, known

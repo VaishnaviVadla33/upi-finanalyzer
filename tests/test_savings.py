@@ -31,27 +31,26 @@ class GoalTests(unittest.TestCase):
     def goal(self, entries, options):
         return ledger.check_goals(entries, options, NOW)[0]
 
-    def test_moving_does_not_change_what_is_kept_in_total(self):
-        before = self.goal([], settings(real_balance=REAL))
-        after = self.goal([], settings(move("in", 300), real_balance=REAL))
-        self.assertEqual((before["current"], after["current"], after["moved"]), (1000, 1000, 300))
+    def test_the_owners_demo(self):
+        # 22,000 in, 16,274 out, 5,000 moved: 5,000 is saved and the other 726 still can be
+        entries = [paid("Pay", 22000, "2026-03-01", kind="credit"), paid("Shops", 16274, "2026-03-05")]
+        goal = self.goal(entries, settings(move("in", 5000), monthly_money=0, savings_goal={"monthly_target": 6000, "enabled": True}))
+        self.assertEqual((goal["current"], goal["can_save"], goal["remaining"]), (5000, 726, 1000))
 
-    def test_the_owners_case(self):
-        # 10 in the account, then 5 of it moved: 5 + 5 is kept
+    def test_can_save_is_limited_by_the_account(self):
         goal = self.goal([], settings(move("in", 5), real_balance={"amount": 10.0, "at": "2026-03-17 09:00"}))
-        self.assertEqual((goal["current"], goal["moved"], goal["remaining"]), (10, 5, 490))
+        self.assertEqual((goal["current"], goal["can_save"], goal["remaining"]), (5, 5, 495))
 
     def test_works_without_knowing_the_months_money(self):
         goal = self.goal([], settings(move("in", 200), monthly_money=0))
-        self.assertEqual((goal["current"], goal["status"]), (200, "in_progress"))
-        self.assertIsNone(self.goal([], settings(monthly_money=0)))
+        self.assertEqual((goal["current"], goal["can_save"], goal["status"]), (200, None, "in_progress"))
 
     def test_moved_money_stays_saved_when_overspending(self):
-        self.assertEqual(self.goal([paid("Shop", 900, "2026-03-05")], settings(move("in", 400)))["current"], 400)
+        goal = self.goal([paid("Shop", 900, "2026-03-05")], settings(move("in", 400)))
+        self.assertEqual((goal["current"], goal["can_save"]), (400, 0))
 
-    def test_last_month_does_not_count(self):
-        goal = self.goal([], settings(move("in", 400, "2026-02-27"), monthly_money=0))
-        self.assertIsNone(goal)
+    def test_each_month_starts_again(self):
+        self.assertEqual(self.goal([], settings(move("in", 400, "2026-02-27")))["current"], 0)
 
 
 class MoneyTests(unittest.TestCase):

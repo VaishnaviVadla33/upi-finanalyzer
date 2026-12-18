@@ -49,7 +49,7 @@ class LedgerTests(unittest.TestCase):
                                         {"id": "c", "type": "monthly", "limit": 1, "category": "Food", "enabled": False}]}
         rows = [entry("2026-01-02", 30), entry("2025-12-31", 500), entry("2026-01-01", 80, "credit")]
         progress, reached, has_income = ledger.check_goals(rows, settings, self.NOW)
-        self.assertEqual((progress["current"], progress["percentage"], progress["status"]), (50, 50, "in_progress"))
+        self.assertEqual((progress["current"], progress["can_save"], progress["status"]), (0, 50, "in_progress"))
         self.assertEqual([a["id"] for a in reached], ["a"])
         self.assertTrue(has_income)
 

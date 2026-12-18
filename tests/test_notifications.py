@@ -61,9 +61,9 @@ class MoneyForTheMonthTests(unittest.TestCase):
         goal = {"enabled": True, "monthly_target": 2000}
         safe = planner.make_plan([*PAST, pay("2026-04-03", 1000)], {"savings_goal": goal}, NOW)["safe"]
         self.assertEqual((safe["source"], safe["goal"], safe["pool"], safe["share"]), ("usual", 0, 4000, 400))
-        # Progress towards saving cannot be known without an income
-        self.assertIsNone(ledger.check_goals(PAST, {"savings_goal": goal}, NOW)[0])
-        self.assertEqual(ledger.check_goals(PAST, {"savings_goal": goal, "monthly_money": 9000}, NOW)[0]["current"], 9000)
+        # What could still be saved cannot be known without an income
+        self.assertIsNone(ledger.check_goals(PAST, {"savings_goal": goal}, NOW)[0]["can_save"])
+        self.assertEqual(ledger.check_goals(PAST, {"savings_goal": goal, "monthly_money": 9000}, NOW)[0]["can_save"], 9000)
 
 
 class AlertRuleTests(unittest.TestCase):

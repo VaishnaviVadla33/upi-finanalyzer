@@ -193,10 +193,11 @@ def make_plan(transactions, settings, now=None):
     if money > 0 and known_days >= MIN_PACE_DAYS:
         pace = recent / known_days
         total = spent + set_aside + pace * (days_left - 1) + max(0, pace - spent_today)
-        keep = money - total
+        # What is left over apart from money already in savings
+        keep = money - put_away - total
         if in_account and available["source"] != "usual":
-            keep = min(keep, in_account["now"] + put_away - (total - spent))  # entries can be missing, the account is not
-        forecast = {"spend": round(total), "keep": round(keep), "pace": round(pace), "goal": goal}
+            keep = min(keep, in_account["now"] - (total - spent))  # entries can be missing, the account is not
+        forecast = {"spend": round(total), "keep": round(keep), "pace": round(pace), "goal": max(0, goal - max(0, put_away))}
 
     return {
         "today": today.isoformat(), "month_end": month_end.isoformat(),

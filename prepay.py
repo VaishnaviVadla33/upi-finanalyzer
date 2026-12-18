@@ -38,8 +38,8 @@ def check(payee, amount, transactions, settings, now=None):
     now = now or datetime.now(ledger.IST)
     today, messages = now.strftime("%Y-%m-%d"), []
 
-    def say(level, text, url=None):
-        messages.append({"level": level, "text": text, "url": url})
+    def say(level, text, url=None, word=None):
+        messages.append({"level": level, "text": text, "url": url, "word": word})
 
     paid = [t for t in ledger.oldest_first(transactions) if t["payment_type"] == "debit"]
     same_id = [t for t in paid if t["upi_id"] and t["upi_id"] == payee["upi_id"]]
@@ -66,8 +66,11 @@ def check(payee, amount, transactions, settings, now=None):
     if amount:
         check_budget(say, dict(payee, name=name or "This payment", category=category), amount, transactions, settings, now)
 
+    in_account = ledger.account(transactions, ledger.real_balance(settings), ledger.savings_moves(settings))
     messages.sort(key=lambda m: -LEVELS.index(m["level"]))
-    return {"name": name, "category": category, "level": messages[0]["level"] if messages else "ok", "messages": messages}
+    return {"name": name, "category": category, "level": messages[0]["level"] if messages else "ok", "messages": messages,
+            "in_account": in_account["now"] if in_account else None,
+            "balance_at": in_account["at"] if in_account else ""}
 
 
 def choose_category(name, payee, same_id, settings, paid):
@@ -84,7 +87,16 @@ def check_budget(say, payee, amount, transactions, settings, now):
     """Work everything out twice, without and with this payment, so bills and limits follow the same rules as the Plan page."""
     this = {"id": None, "name": payee["name"], "amount": amount, "payment_type": "debit", "payee_type": payee["category"],
             "date": now.strftime("%Y-%m-%d"), "time": now.strftime("%H:%M"), "utr": "", "upi_id": payee["upi_id"]}
+    real = ledger.real_balance(settings)
+    if real:
+        this["after_balance"] = real["at"]  # it has not been paid yet, so it always comes after the balance
     after = [*transactions, this]
+
+    left = ledger.account(after, real, ledger.savings_moves(settings))
+    if left and left["now"] < 0:
+        say("stop", f"You have about {rupees(max(0, left['now'] + amount))} in your account, so PhonePe cannot pay this. If you have more, update your balance.", word="Not enough money")
+    elif left:
+        say("careful" if left["now"] < amount else "ok", f"About {rupees(left['now'])} left in your account after this.", "/dashboard")
 
     limits = [limit for limit in ledger.limits_in_use(after, settings, now) if limit["category"] in ("all", payee["category"])]
     for limit in limits:
@@ -95,12 +107,6 @@ def check_budget(say, payee, amount, transactions, settings, now):
                 if had > 0 else f"{limit['name']}: you are already over your {rupees(limit['limit'])} limit for {period}.", "/settings#alerts")
         else:
             say("careful" if limit["percentage"] >= 80 else "ok", f"{limit['name']}: {rupees(left)} left for {period} after this.", "/settings#alerts")
-
-    left = ledger.account(after, ledger.real_balance(settings), ledger.savings_moves(settings))
-    if left and left["now"] < 0:
-        say("stop", f"You have about {rupees(left['now'] + amount)} in your account, so this payment may fail.", "/dashboard")
-    elif left:
-        say("careful" if left["now"] < amount else "ok", f"About {rupees(left['now'])} left in your account after this.", "/dashboard")
 
     plan, then = planner.make_plan(transactions, settings, now), planner.make_plan(after, settings, now)
     safe, next_safe = plan["safe"], then["safe"]

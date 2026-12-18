@@ -27,6 +27,24 @@ const clock = time => {
     const [h, m] = (time || '').split(':');
     return m === undefined ? '' : `${h % 12 || 12}:${m} ${h >= 12 ? 'pm' : 'am'}`;
 };
+// ── Real balance (Home, and Scan and pay) ───────────────────────────────────
+function askBalance(real, saved = () => location.reload()) {
+    const dialog = openDialog('Your real balance', html`<form class="form" id="balanceForm">
+        <p>Payments you never added make the total here wrong. Check your balance in PhonePe or your bank app and type it here.
+            From now on, payments you add count from this amount.</p>
+        <div class="field"><label for="realAmount">Money in your account now (₹)</label>
+            <input id="realAmount" type="number" min="0" step="0.01" inputmode="decimal" required value="${real ? Math.max(0, real.now) : ''}"></div>
+        <p class="soft small">Your entries stay as they are, so your spending charts do not change.</p>
+        <div class="dialog-foot">${real ? html`<button class="btn" type="button" id="forget">Stop using it</button>` : ''}
+            <button class="btn main" type="submit">Save balance</button></div></form>`);
+    const save = async (button, amount) => {
+        if ((await send(button, '/api/user-settings/real-balance', 'PUT', { amount })).success) { dialog.close(); saved(); }
+    };
+    dialog.querySelector('#balanceForm').onsubmit = event => { event.preventDefault(); save(event.submitter, byId('realAmount').value); };
+    if (real) dialog.querySelector('#forget').onclick = event => save(event.target, '');
+    byId('realAmount').focus();
+}
+
 // ── Time boxes ──────────────────────────────────────────────────────────────
 // The browser's own time box follows the computer's clock setting, so some people saw 16:40. This one is always
 // 12-hour with am or pm. The 24-hour value the server needs is kept in a hidden input with the field's name.

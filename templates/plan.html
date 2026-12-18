@@ -73,8 +73,8 @@ function drawForecast({ forecast: f, month_end, safe }) {
     if (!f) return fill('forecast', html`<p class="soft">A forecast shows once you have two weeks of entries, and either an amount for the month or one whole past month.</p>`);
     const short = f.goal - f.keep, usual = safe.source === 'usual';
     fill('forecast', html`<p>At your usual ${money(f.pace)} a day plus bills, you will have spent about <b class="num">${money(f.spend)}</b> by ${dayName(month_end)}.</p>
-        <dl class="facts"><div><dt>${usual ? (f.keep < 0 ? 'More than your usual month' : 'Less than your usual month') : f.keep < 0 ? 'Short by about' : 'Likely to keep'}</dt><dd class="${f.keep < 0 ? 'out' : 'in'}">${money(Math.abs(f.keep))}</dd></div></dl>
-        ${f.goal ? html`<p class="soft">${short > 0 ? `That is ${money(short)} less than your goal of ${money(f.goal)}.` : `That reaches your goal of ${money(f.goal)}.`}</p>` : ''}`);
+        <dl class="facts"><div><dt>${usual ? (f.keep < 0 ? 'More than your usual month' : 'Less than your usual month') : f.keep < 0 ? 'Short by about' : 'Likely left over'}</dt><dd class="${f.keep < 0 ? 'out' : 'in'}">${money(Math.abs(f.keep))}</dd></div></dl>
+        ${f.goal ? html`<p class="soft">${short > 0 ? `Your goal still needs ${money(f.goal)}, so you would miss it by ${money(short)}.` : `That covers the ${money(f.goal)} your goal still needs.`}</p>` : ''}`);
 }
 
 async function load() {
