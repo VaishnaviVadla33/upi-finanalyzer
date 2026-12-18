@@ -55,10 +55,10 @@ const DEVICE = /Android/i.test(navigator.userAgent) ? 'android' : /iPhone|iPad|i
 const PENDING = `pendingPayment:${ME}`;  // phones may close this page while PhonePe is open
 const ICONS = { ok: 'tick', careful: 'bell', stop: 'close' }, WORDS = { ok: 'Fine', careful: 'Careful', stop: 'Over budget' };
 let payee = null, choseCategory = false, typedName = false, checkNumber = 0, checkTimer;
-let level = 'ok', checked = null, inAccount = null, balanceAt = '';  // the amount last checked, and what the account holds (null when not known)
+let checked = null, inAccount = null, balanceAt = '';  // the amount last checked, and what the account holds (null when not known)
 
 // ── Reading the QR ──
-let detector, stream, picture = null;  // picture: what was scanned, to hand to PhonePe
+let detector, stream;
 const loadScript = src => new Promise((done, failed) => document.head.append(Object.assign(document.createElement('script'), { src, onload: done, onerror: failed })));
 async function getReader() {
     if (detector) return detector;
@@ -101,7 +101,7 @@ async function startCamera() {
             if (video.videoWidth) {
                 copyTo(canvas, video, video.videoWidth, video.videoHeight, 800);
                 const text = await read(canvas).catch(() => null);
-                if (text && stream === mine && found(text, video, video.videoWidth, video.videoHeight)) return;
+                if (text && stream === mine && found(text)) return;
             }
             await new Promise(next => setTimeout(next, 150));
         }
@@ -126,20 +126,14 @@ async function readPicture(file) {
         for (const size of [1000, 1800, 500]) {  // large photos and small codes need different sizes
             copyTo(canvas, image, image.width, image.height, size);
             const text = await read(canvas);
-            if (text) return found(text, image, image.width, image.height);
+            if (text) return found(text);
         }
         help('No QR code was found in this picture. Try a closer, sharper one.', true);
     } catch { help('This picture could not be read. Try another one.', true); }
 }
-function found(text, source, width, height) {
+function found(text) {
     const result = parseQr(text);
     if (result.error) { help(result.error, true); return false; }
-    picture = null;
-    if (source) {
-        const canvas = document.createElement('canvas');
-        copyTo(canvas, source, width, height, 1600);
-        canvas.toBlob(blob => { picture = blob && new File([blob], 'qr.jpg', { type: 'image/jpeg' }); if (payee === result) setButtons(level); }, 'image/jpeg', .92);
-    }
     stopCamera();
     showPayment(result);
     return true;
@@ -167,7 +161,7 @@ function showPayment(result) {
     fill('payHelp', IS_DEMO ? 'The demo does not open PhonePe, so no money moves.'
         : !DEVICE ? html`<p>PhonePe opens only on a phone. Here, pay by scanning the same QR in PhonePe on your phone.</p>`
         : html`<p>${payee.shop ? 'PhonePe opens with the amount filled in. Check the name and amount there, then enter your PIN.'
-            : 'This is a personal QR. PhonePe will ask you to type the amount there.'}</p>`);
+            : 'This is a personal QR, so PhonePe needs you to scan it there and type the amount.'}</p>`);
     fill('moreChecks', '');
     byId('moreTitle').textContent = 'Name and category';
     byId('more').open = !payee.name;
@@ -176,11 +170,9 @@ function showPayment(result) {
     check();
     if (!payee.amount) byId('amount').focus();
 }
-const canSend = () => DEVICE === 'android' && picture && navigator.canShare?.({ files: [picture] });
-function setButtons(next) {
-    level = next;
+function setButtons(level) {
     const stop = level === 'stop', tooMuch = notEnough();
-    byId('payNow').textContent = tooMuch ? (balanceAt ? 'Update my balance' : 'Set my real balance') : !DEVICE && !IS_DEMO ? (stop ? 'Pay on my phone anyway' : 'I’ll pay on my phone') : !payee.shop && !IS_DEMO ? canSend() ? 'Send this QR to PhonePe' : 'Scan again in PhonePe' : stop ? 'Pay anyway with PhonePe' : 'Pay with PhonePe';
+    byId('payNow').textContent = tooMuch ? (balanceAt ? 'Update my balance' : 'Set my real balance') : !DEVICE && !IS_DEMO ? (stop ? 'Pay on my phone anyway' : 'I’ll pay on my phone') : !payee.shop && !IS_DEMO ? 'Open PhonePe’s scanner' : stop ? 'Pay anyway with PhonePe' : 'Pay with PhonePe';
     byId('payNow').classList.toggle('main', !stop || tooMuch);
     byId('cancel').classList.toggle('main', stop && !tooMuch);
 }
@@ -237,11 +229,10 @@ byId('payNow').onclick = async () => {
         return toast(wrong === 'amount' ? 'Enter the amount first.' : 'Type the shop or person’s name first.', true);
     }
     const now = new Date(), by_hand = Boolean(DEVICE && !IS_DEMO && !payee.shop);
-    const link = IS_DEMO ? null : by_hand ? null : phonePeLink(payee, amount, DEVICE);
+    const link = IS_DEMO ? null : by_hand ? phonePeScanner(DEVICE) : phonePeLink(payee, amount, DEVICE);
     localStorage.setItem(PENDING, JSON.stringify({ upi_id: payee.upi_id, name, amount, payment_type: 'debit', payee_type: byId('category').value,
         date: isoDay(now), time: now.toTimeString().slice(0, 5), remember: choseCategory, after_balance: balanceAt, by_hand, at: now.getTime() }));
     showWaiting();
-    if (by_hand) return payInside();
     if (link) location.href = link;
 };
 function pending() {
@@ -256,8 +247,8 @@ function showWaiting() {
     byId('waitingFor').textContent = `${money(entry.amount)} to ${entry.name}, ${dayName(entry.date)}, ${clock(entry.time)}`;
     byId('byHand').hidden = !entry.by_hand;
     byId('declined').hidden = entry.by_hand || !DEVICE || IS_DEMO;
-    if (entry.by_hand) fill('byHand', html`<p>In PhonePe, type <b>${money(entry.amount)}</b> and pay.</p>
-        <p class="pay-buttons"><a class="btn small" href="${phonePeScanner(DEVICE) || '#'}">Scan again in PhonePe</a><button class="btn small" type="button" data-copy>Copy UPI ID</button></p>`);
+    if (entry.by_hand) fill('byHand', html`<p>In PhonePe, scan the same QR, type <b>${money(entry.amount)}</b> and pay.</p>
+        <p class="pay-buttons"><a class="btn small" href="${phonePeScanner(DEVICE) || '#'}">Open PhonePe’s scanner</a><button class="btn small" type="button" data-copy>Copy UPI ID</button></p>`);
     show('waiting');
 }
 byId('byHand').onclick = event => { if (event.target.closest('[data-copy]')) copyId(pending()?.upi_id || ''); };
@@ -266,16 +257,8 @@ byId('useId').onclick = () => {
     if (!entry) return finish();
     localStorage.setItem(PENDING, JSON.stringify({ ...entry, by_hand: true }));
     showWaiting();
-    payInside();
-};
-/** Gives PhonePe the QR that was scanned. Without a picture, or if sharing does not work, opens PhonePe's scanner. */
-async function payInside() {
-    if (canSend()) {
-        try { return await navigator.share({ files: [picture] }); }
-        catch (error) { if (error.name === 'AbortError') return; }  // they closed the list of apps
-    }
     location.href = phonePeScanner(DEVICE);
-}
+};
 function finish() {
     localStorage.removeItem(PENDING);
     show('scan');
