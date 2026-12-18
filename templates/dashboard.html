@@ -34,7 +34,7 @@
 
         <div class="stack">
             <section class="sheet"><h2 id="monthTitle">This month</h2><dl class="facts" id="month"></dl></section>
-            <section class="sheet"><div class="sheet-head"><h2>Savings goal</h2><a class="btn small" href="/settings#goal">Change</a></div><div id="goal"></div></section>
+            <section class="sheet"><div class="sheet-head"><h2>Savings</h2><a class="btn small" href="/settings#goal">Change goal</a></div><div class="savings" id="goal"></div></section>
             <section class="sheet"><div class="sheet-head"><h2>Spending limits</h2><a class="btn small" href="/settings#alerts">Change</a></div><div id="alerts"></div></section>
         </div>
     </div>
@@ -69,12 +69,12 @@
     byId('setBalance').onclick = () => askBalance(real);
     byId('balanceNote').hidden = !real;
     if (real) {
-        const [day, time] = real.at.split(' '), moved = real.added || real.spent;
+        const [day, time] = real.at.split(' '), changed = real.added || real.spent || real.saved;
         const gap = Math.abs(real.missing) >= 1 ? html`<p class="message">${real.missing > 0
             ? html`<b>${money(real.missing)} left your account without an entry</b> before then. Add those receipts if you have them, or leave it: the balance stays right either way.`
             : html`<b>${money(-real.missing)} came in without an entry</b> before then.`}</p>` : '';
-        fill('balanceNote', html`<p class="soft small">You set ${money(real.amount)} on ${dayName(day)}, ${clock(time)}${moved
-            ? `. Since then: ${money(real.added)} in, ${money(real.spent)} out.` : '. Payments after that change it.'} Payments dated before then are already in it, so they do not.</p>${gap}`);
+        fill('balanceNote', html`<p class="soft small">You set ${money(real.amount)} on ${dayName(day)}, ${clock(time)}${changed
+            ? `. Since then: ${money(real.added)} in, ${money(real.spent)} out${real.saved > 0 ? `, ${money(real.saved)} moved to savings` : real.saved < 0 ? `, ${money(-real.saved)} taken out of savings` : ''}.` : '. Payments after that change it.'} Payments dated before then are already in it, so they do not.</p>${gap}`);
     }
     byId('entryCount').textContent = data.transaction_count ? plural(data.transaction_count, 'entry', 'entries') : '';
     byId('start').hidden = data.transaction_count > 0;
@@ -90,7 +90,8 @@
     byId('monthTitle').textContent = monthName(now.month, true);
     fill('month', html`<div><dt>Money in</dt><dd class="in">${money(now.in)}</dd></div>
         <div><dt>Money out</dt><dd class="out">${money(now.out)}</dd></div>
-        ${now.in ? html`<div><dt>Kept so far</dt><dd>${money(now.in - now.out)}</dd></div>` : ''}
+        ${data.savings.month ? html`<div><dt>${data.savings.month > 0 ? 'Moved to savings' : 'Taken out of savings'}</dt><dd>${money(Math.abs(data.savings.month))}</dd></div>` : ''}
+        ${now.in && !real ? html`<div><dt>Kept so far</dt><dd>${money(now.in - now.out)}</dd></div>` : ''}
         <div><dt class="soft">Money out, all of ${monthName(before.month)}</dt><dd class="soft">${money(before.out)}</dd></div>`);
     byId('today').hidden = !data.transaction_count;
     const { safe, forecast, bills, month_end: end } = data.plan, usual = safe.source === 'usual', next = bills.find(b => b.late <= 10);
@@ -104,14 +105,25 @@
     monthChart('trend', data.months);
     barList('categories', Object.entries(data.month_categories).map(([name, value]) => [categoryLabel(name), value]));
 
-    const goal = data.savings_progress, goalOn = data.goal_on;
-    fill('goal', goal ? html`<p><b class="num">${money(goal.current)}</b> kept of ${money(goal.target)}</p>
+    const goal = data.savings_progress, saved = data.savings, thisMonth = monthName(now.month);
+    fill('goal', html`${goal ? html`<div><p><b class="num">${money(goal.current)}</b> saved of ${money(goal.target)} in ${thisMonth}</p>
             <div class="meter ${goal.current < 0 ? 'over' : ''}"><i style="width:${Math.max(0, Math.min(100, goal.percentage))}%"></i></div>
-            ${goal.capped ? html`<p class="soft small">Your entries say more, but only ${money(goal.current)} is in your account. Payments you did not add took the rest.</p>` : ''}
-            <p class="soft small">${goal.status === 'achieved' ? 'You are past this month’s goal.' : goal.current < 0 ? 'You have spent more than this month’s money.' : `${money(goal.remaining)} to go this month.`}</p>
-            ${IS_DEMO ? '' : html`<button class="btn small" style="margin-top:.6rem" type="button" id="emailGoal">Email me this</button>`}`
-        : goalOn ? html`<p class="soft">Tell us how much money you have for the month to see your progress.</p><br><a class="btn small" href="/plan">Set an amount</a>`
-        : html`<p class="soft">Choose an amount to keep each month.</p><br><a class="btn small" href="/settings#goal">Set a goal</a>`);
+            ${goal.moved > 0 ? html`<p class="soft small">${money(goal.moved)} moved to savings${goal.current > goal.moved ? `, ${money(goal.current - goal.moved)} still in your account` : ''}.</p>` : ''}
+            <p class="soft small">${goal.status === 'achieved' ? 'You reached this month’s goal.' : goal.current < 0 ? 'You have spent more than this month’s money.' : `${money(goal.remaining)} to go this month.`} Starts again on the 1st.</p>
+            ${goal.capped ? html`<p class="soft small">Your entries say you kept more, but it is not in your account. Payments you did not add took the rest.</p>` : ''}</div>`
+        : data.goal_on ? html`<p class="soft">Move money to savings to see your progress, or <a href="/plan">set an amount for the month</a>.</p>`
+        : html`<p class="soft">Choose an amount to keep each month.</p>`}
+        <div class="pay-buttons"><button class="btn main" type="button" id="moveIn">Move to savings</button>
+            ${saved.total > 0 ? html`<button class="btn" type="button" id="takeOut">Take out</button>` : ''}</div>
+        ${saved.moves.length ? html`<dl class="facts"><div><dt><b>In savings now</b></dt><dd class="in">${money(saved.total)}</dd></div>
+            <div><dt>Moved in, all time</dt><dd>${money(saved.put)}</dd></div>
+            <div><dt>Taken out, all time</dt><dd>${money(saved.taken)}</dd></div>
+            <div><dt>Added this year</dt><dd>${money(saved.year)}${saved.year_target ? html` <small class="soft">of ${money(saved.year_target)}</small>` : ''}</dd></div></dl>` : ''}
+        <div class="row">${saved.moves.length ? html`<button class="btn small" type="button" id="everyMonth">See every month</button>` : ''}
+            ${goal && !IS_DEMO ? html`<button class="btn small" type="button" id="emailGoal">Email me this</button>` : ''}</div>`);
+    byId('moveIn').onclick = () => askSavings('in', saved, real);
+    if (byId('takeOut')) byId('takeOut').onclick = () => askSavings('out', saved, real);
+    if (byId('everyMonth')) byId('everyMonth').onclick = () => showSavings(saved);
     if (byId('emailGoal')) byId('emailGoal').onclick = event => send(event.target, '/api/send-savings-email', 'POST', {});
 
     const limits = data.limit_count, over = data.triggered_alerts;
@@ -120,6 +132,41 @@
         : html`<ul class="note-list">${over.map(a => html`<li><b class="out">${a.name} is over its limit</b><br>
             <span class="soft">${money(a.current)} spent, ${a.type} limit ${money(a.limit)}</span></li>`)}</ul>`);
 })();
+
+function askSavings(kind, saved, real) {
+    const into = kind === 'in';
+    const dialog = openDialog(into ? 'Move to savings' : 'Take out of savings', html`<form class="form">
+        <p>${into ? 'Put the money anywhere you like, such as another account, a deposit or a piggy bank. Then note it here.' : `You have ${money(saved.total)} in savings.`}</p>
+        <div class="form-grid"><div class="field"><label for="saveAmount">Amount (₹)</label>
+                <input id="saveAmount" type="number" min="0.01" step="0.01" ${into ? '' : new Markup(`max="${saved.total}"`)} inputmode="decimal" required></div>
+            <div class="field"><label for="saveDate">Date</label><input id="saveDate" type="date" required value="${isoDay(new Date())}" max="${isoDay(new Date())}"></div></div>
+        <p class="soft small">${into ? 'This is not counted as spending. Do not add the receipt for this transfer too, or it will be.' : 'This goes back to your account. When you spend it, add that payment as usual.'}</p>
+        <div class="dialog-foot"><button class="btn" type="button" data-close>Cancel</button>
+            <button class="btn main" type="submit">${into ? 'Move to savings' : 'Take out'}</button></div></form>`);
+    dialog.querySelector('form').onsubmit = async event => {
+        event.preventDefault();
+        const button = event.submitter, amount = Number(byId('saveAmount').value), date = byId('saveDate').value;
+        if (into && real && date >= real.at.slice(0, 10) && amount > real.now
+            && !await ask('Move more than is in your account?', `Your balance here is ${money(real.now)}. If that is out of date, update it first.`, 'Move anyway')) return;
+        if ((await send(button, '/api/savings', 'POST', { kind, amount, date })).success) location.reload();
+    };
+    byId('saveAmount').focus();
+}
+
+function showSavings(saved) {
+    const dialog = openDialog('Your savings', html`
+        <table class="savings-months"><thead><tr><th>Month</th><th class="amount">Moved in</th><th class="amount">Taken out</th></tr></thead>
+            <tbody>${saved.months.map(m => html`<tr><td>${monthName(m.month, true)}</td><td class="amount in">${m.in ? money(m.in) : ''}</td><td class="amount out">${m.out ? money(m.out) : ''}</td></tr>`)}</tbody>
+            <tfoot><tr><td>All time</td><td class="amount in">${money(saved.put)}</td><td class="amount out">${money(saved.taken)}</td></tr></tfoot></table>
+        <p class="savings-total">In savings now: <b class="num">${money(saved.total)}</b></p>
+        <h3>Latest</h3>
+        <ul class="note-list">${saved.moves.map(m => html`<li class="row"><span style="flex:1">${money(m.amount)} ${m.kind === 'in' ? 'moved in' : 'taken out'}<br><small class="soft">${dayName(m.date)}</small></span>
+            <button class="btn small" type="button" data-undo="${m.id}">Undo</button></li>`)}</ul>`);
+    dialog.addEventListener('click', async event => {
+        const button = event.target.closest('[data-undo]');
+        if (button && (await send(button, `/api/savings/${encodeURIComponent(button.dataset.undo)}`, 'DELETE')).success) location.reload();
+    });
+}
 
 function askBalance(real) {
     const dialog = openDialog('Your real balance', html`<form class="form" id="balanceForm">

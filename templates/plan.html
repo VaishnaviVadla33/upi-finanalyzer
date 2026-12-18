@@ -57,9 +57,10 @@ function drawSafe({ safe, month_end }) {
     if (!safe.ready) return fill('safe', html`<p><b>How much do you have for this month?</b></p>
         <p class="soft">Payment screenshots do not show this. Enter any amount under “Money for the month”, or keep adding payments: after one whole month, today is compared with what you usually spend.</p>`);
     const rows = [[{ own: 'Your amount for the month', income: 'Money in this month', usual: 'What you usually spend in a month' }[safe.source], safe.money],
-        ['Already spent', -safe.spent], [`Bills still to pay (${safe.bill_count})`, -safe.bills], ['Savings goal', -safe.goal]];
-    fill('safe', html`<p class="balance ${safe.left < 0 || safe.short ? 'out' : ''}">${money(safe.short ? 0 : safe.left)}</p>
-        <p>${safe.short ? html`<b class="out">You are ${money(safe.short)} over ${usual ? 'your usual month' : 'this month’s plan'}.</b>`
+        ['Already spent', -safe.spent], [`Bills still to pay (${safe.bill_count})`, -safe.bills], ['For savings', -safe.goal], ['Taken out of savings', safe.taken]];
+    const limited = !safe.short && safe.in_account !== null && safe.left > safe.in_account;
+    fill('safe', html`<p class="balance ${safe.left < 0 || safe.short ? 'out' : ''}">${money(safe.short ? 0 : limited ? Math.max(0, safe.in_account) : safe.left)}</p>
+        <p>${limited ? 'That is all that is in your account.' : safe.short ? html`<b class="out">You are ${money(safe.short)} over ${usual ? 'your usual month' : 'this month’s plan'}.</b>`
             : safe.left < 0 ? html`Today’s share was ${money(safe.share)} and you have spent ${money(safe.spent_today)}. From tomorrow it is ${money(safe.tomorrow)} a day.`
             : safe.spent_today ? html`left from today’s ${money(safe.share)}, after spending ${money(safe.spent_today)}.`
             : html`a day until ${dayName(month_end)}.`}</p>

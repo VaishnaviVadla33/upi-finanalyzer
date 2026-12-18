@@ -96,7 +96,7 @@ def check_budget(say, payee, amount, transactions, settings, now):
         else:
             say("careful" if limit["percentage"] >= 80 else "ok", f"{limit['name']}: {rupees(left)} left for {period} after this.", "/settings#alerts")
 
-    left = ledger.account(after, ledger.real_balance(settings))
+    left = ledger.account(after, ledger.real_balance(settings), ledger.savings_moves(settings))
     if left and left["now"] < 0:
         say("stop", f"You have about {rupees(left['now'] + amount)} in your account, so this payment may fail.", "/dashboard")
     elif left:

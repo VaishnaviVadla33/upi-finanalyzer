@@ -175,6 +175,11 @@ def build_demo(now=None):
         "category_rules": [{"key": "kiranmedicals", "name": "Kiran Medicals", "category": "Other"},
                            {"key": "chaicorner", "name": "Chai Corner", "category": "Food"}],
         "savings_goal": {"monthly_target": 6000, "enabled": True},
+        "savings_moves": [
+            {"id": f"demo-{days}", "kind": kind, "amount": float(amount), "time": "00:00",
+             "date": (today - timedelta(days=days)).strftime("%Y-%m-%d")}
+            for days, kind, amount in ((128, "in", 2000), (97, "in", 2500), (66, "out", 1200), (35, "in", 3000))
+        ],
         "spending_alerts": [
             {"id": "demo-food", "name": "Food budget", "type": "monthly", "limit": 2500.0,
              "category": "Food", "enabled": True, "created_at": today - timedelta(days=60)},

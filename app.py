@@ -37,6 +37,7 @@ import payees
 import planner
 import prepay
 import push
+import savings
 from receipt_methods import available_methods, extract_transaction_details
 
 load_dotenv()  # before anything below reads a setting
@@ -901,7 +902,7 @@ def already_counted(email, entries):
     older = [entry for entry in entries if real and ledger.moment(entry) <= real['at']]
     if not older:
         return ''
-    when = datetime.strptime(real['at'], '%Y-%m-%d %H:%M')
+    when = datetime.strptime(real['at'][:16], '%Y-%m-%d %H:%M')
     when = f"{when.day} {when:%b}, {when.hour % 12 or 12}:{when:%M} {'am' if when.hour < 12 else 'pm'}"
     one = len(older) == 1
     which = ('It is' if len(entries) == 1 else 'One of them is') if one else f'{len(older)} of them are'
@@ -1046,7 +1047,8 @@ def dashboard_data():
     try:
         transactions = load_transactions(session['user_email'])
         settings = load_settings(session['user_email'])
-        data = ledger.summarise(transactions, real=ledger.real_balance(settings))
+        data = ledger.summarise(transactions, real=ledger.real_balance(settings), moves=ledger.savings_moves(settings))
+        data['savings'] = savings.summary(settings)
         data['plan'] = planner.make_plan(transactions, settings)
         data['savings_progress'], data['triggered_alerts'], _ = ledger.check_goals(transactions, settings)
         data['goal_on'] = bool((settings.get('savings_goal') or {}).get('enabled'))
@@ -1128,13 +1130,39 @@ def set_real_balance():
         return jsonify({'success': False, 'message': 'Enter the amount in your account, 0 or more.'})
     if not db:
         return jsonify({'success': False, 'message': 'Database not available.'})
-    real = {'amount': amount, 'at': datetime.now(ledger.IST).strftime('%Y-%m-%d %H:%M')} if amount is not None else None
+    real = {'amount': amount, 'at': datetime.now(ledger.IST).strftime('%Y-%m-%d %H:%M:%S.%f')} if amount is not None else None
     try:
         user_settings_collection.document(session['user_email']).set({'real_balance': real}, merge=True)
     except Exception as e:
         return problem(e, 'Could not save that. Please try again.')
     _pay_cache.pop(session.get('demo_id') or session['user_email'], None)
     return jsonify({'success': True, 'message': 'Balance saved.' if real else 'Balance removed. Totals come from your entries again.'})
+
+
+@app.route('/api/savings', methods=['POST'])
+@app.route('/api/savings/<move_id>', methods=['DELETE'])
+@login_required
+def change_savings(move_id=None):
+    """Move money to savings, take it out, or undo one of those. It is never counted as spending."""
+    if not db:
+        return jsonify({'success': False, 'message': 'Database not available.'})
+    try:
+        email = session['user_email']
+        settings = load_settings(email)
+        moves = ledger.savings_moves(settings)
+        if move_id:
+            moves, message = savings.without(moves, move_id), 'Undone.'
+        else:
+            move = savings.new_move(request.get_json(silent=True) or {}, settings)
+            moves.append(move)
+            message = f"₹{move['amount']:,.10g} {'moved to' if move['kind'] == 'in' else 'taken out of'} savings."
+        user_settings_collection.document(email).set({'savings_moves': savings.stored(moves)}, merge=True)
+        _pay_cache.pop(session.get('demo_id') or email, None)
+        return jsonify({'success': True, 'message': message})
+    except ValueError as e:
+        return jsonify({'success': False, 'message': str(e)})
+    except Exception as e:
+        return problem(e, 'Could not save that. Please try again.')
 
 
 @app.route('/api/transactions')
@@ -1145,7 +1173,8 @@ def get_all_transactions():
         return jsonify({'success': False, 'message': 'Database not available.'})
     try:
         email = session['user_email']
-        entries = ledger.with_balance(load_transactions(email), ledger.real_balance(load_settings(email)))
+        settings = load_settings(email)
+        entries = ledger.with_balance(load_transactions(email), ledger.real_balance(settings), ledger.savings_moves(settings))
         return jsonify({'success': True, 'transactions': entries[::-1]})
     except Exception as e:
         print(f"Loading entries failed: {type(e).__name__}")

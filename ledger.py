@@ -40,22 +40,35 @@ def oldest_first(transactions):
     return sorted(transactions, key=lambda t: (t["date"], t["time"]))
 
 
-def with_balance(transactions, real=None):
+def with_balance(transactions, real=None, moves=()):
     """
     Add the running balance after each entry, oldest first.
 
     real is the amount the person said was in their account at a moment ({"amount", "at"}). Then balances count on from
     it, and entries up to that moment get None: payments that were never added make any earlier balance a guess.
+    moves (from savings_moves) change the balance too, but are not returned as entries.
     """
     balance, result = 0, []
-    for transaction in oldest_first(transactions):
+    for transaction in oldest_first([*transactions, *moves]):
         balance += signed(transaction)
         result.append(dict(transaction, balance=round(balance, 2)))
     if real:
         offset = real["amount"] - balance_at(result, real["at"])
         for row in result:
             row["balance"] = round(row["balance"] + offset, 2) if moment(row) > real["at"] else None
-    return result
+    return [row for row in result if "kind" not in row]
+
+
+def savings_moves(settings):
+    """Money moved to savings ("in") or taken back ("out"), oldest first, shaped so balances can treat it like entries."""
+    moves = [dict(move, payment_type="debit" if move["kind"] == "in" else "credit")
+             for move in (settings or {}).get("savings_moves") or []]
+    return oldest_first(moves)
+
+
+def moved(moves, period=""):
+    """Moved to savings minus taken out, for dates that start with period, such as "2026-12" or "2026-"."""
+    return round(sum(-signed(move) for move in moves if move["date"].startswith(period)), 2)
 
 
 def moment(transaction):
@@ -64,21 +77,23 @@ def moment(transaction):
 
 
 def balance_at(rows, at):
-    """The entries' balance at that moment (rows from with_balance, before any real balance is applied)."""
+    """The balance at that moment (rows with a running balance, before any real balance is applied)."""
     return next((row["balance"] for row in reversed(rows) if moment(row) <= at), 0)
 
 
-def account(transactions, real):
+def account(transactions, real, moves=()):
     """What is in the account now, from the real balance the person gave and the entries since then."""
     if not real:
         return None
     since = [t for t in transactions if moment(t) > real["at"]]
     added = sum(t["amount"] for t in since if t["payment_type"] == "credit")
     spent = sum(t["amount"] for t in since if t["payment_type"] == "debit")
-    return {"amount": real["amount"], "at": real["at"], "now": round(real["amount"] + added - spent, 2),
+    saved = moved([move for move in moves if moment(move) > real["at"]])
+    before = sum(signed(t) for t in [*transactions, *moves] if moment(t) <= real["at"])
+    return {"amount": real["amount"], "at": real["at"], "now": round(real["amount"] + added - spent - saved, 2), "saved": saved,
             "added": round(added, 2), "spent": round(spent, 2),
             # Above zero: money left the account that is not in the entries. Adding an old receipt makes it smaller.
-            "missing": round(balance_at(with_balance(transactions), real["at"]) - real["amount"], 2)}
+            "missing": round(before - real["amount"], 2)}
 
 
 def real_balance(settings):
@@ -99,7 +114,7 @@ def last_months(now, count):
     return keys[::-1]
 
 
-def summarise(transactions, now=None, months=6, recent=8, real=None):
+def summarise(transactions, now=None, months=6, recent=8, real=None, moves=()):
     now = now or datetime.now(IST)
     totals = defaultdict(lambda: {"in": 0.0, "out": 0.0})
     categories = defaultdict(lambda: defaultdict(float))
@@ -112,10 +127,10 @@ def summarise(transactions, now=None, months=6, recent=8, real=None):
             categories[month][t["payee_type"]] += t["amount"]
 
     keys = last_months(now, months)
-    entries = with_balance(transactions, real)
+    entries = with_balance(transactions, real, moves)
     return {
-        "balance": round(sum(signed(t) for t in transactions), 2),
-        "account": account(transactions, real),
+        "balance": round(sum(signed(t) for t in transactions) - moved(moves), 2),
+        "account": account(transactions, real, moves),
         "total_income": round(sum(m["in"] for m in totals.values()), 2),
         "total_expenses": round(sum(m["out"] for m in totals.values()), 2),
         "transaction_count": len(transactions),
@@ -195,14 +210,21 @@ def check_goals(transactions, settings, now=None):
     known = money["source"] in ("own", "income")
     goal = settings.get("savings_goal") or {}
     target = goal.get("monthly_target") or 0
-    if goal.get("enabled") and target > 0 and known:
-        kept = round(money["amount"] - money["spent"], 2)
-        # Payments that were never added are not in "spent", so the account itself is the most that can be kept
-        account_now = (account(transactions, real_balance(settings)) or {}).get("now")
-        capped = account_now is not None and kept > account_now
-        kept = account_now if capped else kept
+    moves = savings_moves(settings)
+    put_away = moved(moves, now.strftime("%Y-%m"))
+    if goal.get("enabled") and target > 0 and (known or put_away > 0):
+        kept, capped = put_away, False
+        if known:
+            kept = round(money["amount"] - money["spent"], 2)
+            # Payments that were never added are not in "spent", so this month can only have kept what is still in the
+            # account and what was moved to savings
+            in_account = account(transactions, real_balance(settings), moves)
+            most = round(in_account["now"] + put_away, 2) if in_account else kept
+            capped = kept > most
+            # Money already in savings stays saved, whatever the entries say
+            kept = max(min(kept, most), put_away) if put_away > 0 else min(kept, most)
         progress = {
-            "capped": capped,
+            "capped": capped, "moved": put_away,
             "target": target, "current": kept, "income": money["amount"], "expenses": money["spent"],
             "percentage": kept / target * 100, "remaining": max(target - kept, 0),
             "status": "achieved" if kept >= target else "negative" if kept < 0 else "in_progress",

@@ -53,6 +53,7 @@ def find_alerts(transactions, settings, now=None):
     if wanted["savings"] and money["source"] in ("own", "income"):
         goal = settings.get("savings_goal") or {}
         target = float(goal.get("monthly_target") or 0) if goal.get("enabled") else 0
+        amount += max(0, -ledger.moved(ledger.savings_moves(settings), month))  # taken out of savings to spend
         over = spent > amount
         if over:
             add(f"over:{month}", "You have spent more than this month's money",

@@ -7,7 +7,7 @@
 <div class="stack">
     <div class="cols half">
         <section class="sheet" id="goal">
-            <h2>Savings goal</h2><p class="soft">How much do you want to keep from each month's money?</p><br>
+            <h2>Savings goal</h2><p class="soft">How much do you want to keep from each month's money? It starts again on the 1st.</p><br>
             <form class="form" id="goalForm">
                 <div class="field"><label for="target">Keep each month (₹)</label><input id="target" type="number" min="1" step="1" inputmode="numeric" required></div>
                 <label class="check"><input type="checkbox" id="goalOn" checked><span>Show progress on my home page</span></label>
@@ -82,7 +82,7 @@
     </section>
 
     <section class="sheet">
-        <h2>Your data</h2><p class="soft">Download a copy for a spreadsheet, or delete every entry with your goal, limits, plan and remembered categories. Your account and groups stay.</p><br>
+        <h2>Your data</h2><p class="soft">Download a copy for a spreadsheet, or delete every entry with your goal, savings, limits, plan and remembered categories. Your account and groups stay.</p><br>
         <div class="row"><button class="btn" type="button" id="download">{{ ui.icon('download') }} Download all entries</button>
             <button class="btn danger" type="button" id="deleteAll">{{ ui.icon('bin') }} Delete all entries</button></div>
     </section>
@@ -194,7 +194,7 @@ byId('download').onclick = async () => {
     downloadEntries(`finanalyzer-${isoDay(new Date())}.csv`, result.transactions);
 };
 byId('deleteAll').onclick = () => {
-    const dialog = openDialog('Delete all entries?', html`<form class="form"><p>Every entry, your goal, limits, plan and remembered categories will be deleted. This cannot be undone, so download a copy first if you might need it.</p>
+    const dialog = openDialog('Delete all entries?', html`<form class="form"><p>Every entry, your goal, savings, limits, plan and remembered categories will be deleted. This cannot be undone, so download a copy first if you might need it.</p>
         <div class="field"><label for="confirmDelete">Type DELETE to confirm</label><input id="confirmDelete" autocomplete="off" required pattern="DELETE"></div>
         <div class="dialog-foot"><button class="btn" type="button" data-close>Cancel</button><button class="btn danger">Delete everything</button></div></form>`);
     dialog.querySelector('form').onsubmit = async event => {

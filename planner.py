@@ -168,13 +168,19 @@ def make_plan(transactions, settings, now=None):
     if available["source"] == "usual":
         goal = 0  # a normal month's spending already leaves out whatever they save
     days_left = (month_end - today).days + 1
+    # Money moved to savings is part of the goal, so it is set aside once. Money taken out can be spent
+    moves = ledger.savings_moves(settings)
+    put_away = ledger.moved(moves, today.strftime("%Y-%m")) if available["source"] in ("own", "income") else 0
+    reserve, taken = max(goal, put_away), max(0, -put_away)
+    in_account = ledger.account(transactions, ledger.real_balance(settings), moves)
 
     # Today's everyday spending comes out of today's share. Everything else has already left the month's money
-    pool = money - goal - (spent - spent_today) - set_aside
+    pool = money + taken - reserve - (spent - spent_today) - set_aside
     share = max(0, math.floor(pool / days_left))
     after_today = pool - spent_today
     safe = {
-        "ready": money > 0, "source": available["source"], "money": round(money, 2), "goal": goal,
+        "ready": money > 0, "source": available["source"], "money": round(money, 2), "goal": reserve, "taken": taken,
+        "in_account": in_account["now"] if in_account else None,
         "spent": round(spent - spent_today, 2), "bills": round(set_aside, 2),
         "bill_count": sum(count for _, count in upcoming), "days_left": days_left, "pool": round(pool, 2),
         "share": share, "spent_today": round(spent_today, 2), "left": round(share - spent_today, 2),
@@ -187,7 +193,10 @@ def make_plan(transactions, settings, now=None):
     if money > 0 and known_days >= MIN_PACE_DAYS:
         pace = recent / known_days
         total = spent + set_aside + pace * (days_left - 1) + max(0, pace - spent_today)
-        forecast = {"spend": round(total), "keep": round(money - total), "pace": round(pace), "goal": goal}
+        keep = money - total
+        if in_account and available["source"] != "usual":
+            keep = min(keep, in_account["now"] + put_away - (total - spent))  # entries can be missing, the account is not
+        forecast = {"spend": round(total), "keep": round(keep), "pace": round(pace), "goal": goal}
 
     return {
         "today": today.isoformat(), "month_end": month_end.isoformat(),
