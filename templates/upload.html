@@ -154,6 +154,7 @@ function drawHints(receipt) {
     fill(holder.querySelector('[data-duplicate]'), !d ? '' : receipt.allowed ? html`<p class="message">This will be added as a separate payment.</p>`
         : html`<div class="message bad"><b>${d.certainty === 'same' ? 'You already added this payment.' : 'Is this the same payment?'}</b>
             <p>${d.in_list ? 'Higher up in this list' : 'Already saved'}: ${d.name}, ${money(d.amount)} on ${dayName(d.date)}, ${clock(d.time)}.</p>
+            ${d.certainty === 'same' ? html`<p>It has the same UTR number, and every payment gets its own, so the time does not matter.${d.in_list ? '' : ' If the saved time is wrong, correct it in All entries instead.'}</p>` : ''}
             <div class="row"><button class="btn small" type="button" data-remove>Leave it out</button><button class="btn small" type="button" data-allow>Add it anyway</button></div></div>`);
 }
 
