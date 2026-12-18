@@ -27,6 +27,38 @@ const clock = time => {
     const [h, m] = (time || '').split(':');
     return m === undefined ? '' : `${h % 12 || 12}:${m} ${h >= 12 ? 'pm' : 'am'}`;
 };
+// ── Time boxes ──────────────────────────────────────────────────────────────
+// The browser's own time box follows the computer's clock setting, so some people saw 16:40. This one is always
+// 12-hour with am or pm. The 24-hour value the server needs is kept in a hidden input with the field's name.
+function timeInput(id, name, value, attributes = '') {
+    const [h, m] = (value || '').split(':').map(Number), known = Number.isFinite(m);
+    return html`<div class="time-pick"><input id="${id}" data-time-text inputmode="numeric" maxlength="5" placeholder="6:30" autocomplete="off"
+            pattern="(0?[1-9]|1[0-2]):?[0-5][0-9]|([01]?[0-9]|2[0-3]):[0-5][0-9]" title="For example 6:30" value="${known ? clock(value).split(' ')[0] : ''}">
+        <select data-time-half aria-label="am or pm">${option('am', 'am', known && h >= 12 ? '' : 'am')}${option('pm', 'pm', known && h >= 12 ? 'pm' : '')}</select>
+        <input type="hidden" name="${name}" value="${known ? value : ''}" ${attributes}></div>`;
+}
+// Runs first (capture), so page code only sees the finished 24-hour value
+['input', 'change'].forEach(type => document.addEventListener(type, event => {
+    const box = event.target.closest?.('.time-pick');
+    if (!box || event.target.type === 'hidden') return;
+    event.stopPropagation();
+    const text = box.querySelector('[data-time-text]'), half = box.querySelector('[data-time-half]'), hidden = box.querySelector('[type=hidden]');
+    const match = /^(\d{1,2}):?(\d{2})$/.exec(text.value.trim());
+    let hour = match ? Number(match[1]) : NaN;
+    if (hour > 12 && hour < 24 && type === 'change') {  // someone typed 16:40 anyway
+        half.value = 'pm';
+        text.value = `${hour - 12}:${match[2]}`;
+        hour -= 12;
+    }
+    const valid = match && hour >= 1 && hour <= 12 && Number(match[2]) < 60;
+    hidden.value = valid ? `${String(hour % 12 + (half.value === 'pm' ? 12 : 0)).padStart(2, '0')}:${match[2]}` : '';
+    if (valid && type === 'change' && !text.value.includes(':')) text.value = `${hour}:${match[2]}`;
+    text.toggleAttribute('aria-invalid', Boolean(text.value) && !valid && type === 'change');
+    // Pages listen for either, and am/pm changes only fire "change", so send both
+    hidden.dispatchEvent(new Event('input', { bubbles: true }));
+    if (type === 'change') hidden.dispatchEvent(new Event('change', { bubbles: true }));
+}, true));
+
 const isoDay = date => [date.getFullYear(), date.getMonth() + 1, date.getDate()].map(n => String(n).padStart(2, '0')).join('-');
 const plural = (count, word, many = `${word}s`) => `${count.toLocaleString('en-IN')} ${count === 1 ? word : many}`;
 const categoryLabel = name => ({ Food: 'Food and groceries', Utilities: 'Bills and recharges' }[name] || name);

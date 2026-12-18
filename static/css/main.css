@@ -407,3 +407,7 @@ input.pay-amount:not([type=checkbox]) { font-family: var(--print); font-size: 2r
 .balance-side { display: grid; gap: .5rem; justify-items: end; }
 .balance-note { flex-basis: 100%; display: grid; gap: .6rem; }
 @media (max-width: 40rem) { .balance-side { justify-items: start; } }
+.time-pick { display: grid; grid-template-columns: minmax(4.2rem, 1fr) auto; gap: .3rem; }
+.time-pick input:not([type=hidden]) { padding-inline: .5rem; }
+.time-pick select { width: auto; padding-inline: .4rem; }
+.time-pick:has([type=hidden][aria-invalid=true]) [data-time-text] { border: 2px solid var(--bad-text); background: var(--warn-paper); }

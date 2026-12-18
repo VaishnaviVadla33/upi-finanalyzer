@@ -179,7 +179,7 @@ function draw(receipt, holder = holderFor(receipt)) {
                 <div class="field"><label for="${id('amount')}">Amount (₹)</label><input id="${id('amount')}" name="amount" type="number" min="0.01" step="0.01" inputmode="decimal" value="${t.amount || ''}" ${bad('amount')}></div>
                 <div class="field"><label for="${id('name')}">Name</label><input id="${id('name')}" name="name" maxlength="120" value="${t.name}" ${bad('name')}></div>
                 <div class="field"><label for="${id('date')}">Date</label><input id="${id('date')}" name="date" type="date" value="${t.date}" ${bad('date')}></div>
-                <div class="field"><label for="${id('time')}">Time</label><input id="${id('time')}" name="time" type="time" value="${t.time}" ${bad('time')}></div>
+                <div class="field"><label for="${id('time')}">Time</label>${timeInput(id('time'), 'time', t.time, bad('time'))}</div>
                 <div class="field"><label for="${id('payee_type')}">Category</label><select id="${id('payee_type')}" name="payee_type">${categoryOptions(t.payee_type || 'Other')}</select><div data-why></div></div>
                 <div class="field"><label for="${id('utr')}">UTR number (optional)</label><input id="${id('utr')}" name="utr" inputmode="numeric" maxlength="16" value="${t.utr || ''}"><small>12 digits on the receipt. It stops the same payment being added twice.</small></div>
             </div>
@@ -237,7 +237,7 @@ byId('save').onclick = async event => {
         });
     });
     if (invalid.length) {
-        invalid[0].focus();
+        (invalid[0].closest('.time-pick')?.querySelector('[data-time-text]') || invalid[0]).focus();
         return toast('Fill in the highlighted boxes first.', true);
     }
     const unpaid = receipts.filter(r => r.data.status);

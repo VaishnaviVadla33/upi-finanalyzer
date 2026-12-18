@@ -63,7 +63,7 @@ function edit(t) {
         <div class="field"><label for="eType">Money in or out</label><select id="eType" name="payment_type">${option('debit', 'Money out (paid)', t.payment_type)}${option('credit', 'Money in (received)', t.payment_type)}</select></div>
         <div class="field"><label for="eCategory">Category</label><select id="eCategory" name="payee_type">${categoryOptions(t.payee_type)}</select></div>
         <div class="field"><label for="eDate">Date</label><input id="eDate" name="date" type="date" required value="${t.date}"></div>
-        <div class="field"><label for="eTime">Time</label><input id="eTime" name="time" type="time" required value="${t.time}"></div>
+        <div class="field"><label for="eTime">Time</label>${timeInput('eTime', 'time', t.time, new Markup('required'))}</div>
         <div class="field"><label for="eUtr">UTR number (optional)</label><input id="eUtr" name="utr" inputmode="numeric" maxlength="16" value="${t.utr}"></div></div>
         <label class="check" id="eRemember" hidden><input type="checkbox" name="remember" checked><span></span></label>
         <label class="check" id="eOlder" hidden><input type="checkbox" name="update_older"><span></span></label>
