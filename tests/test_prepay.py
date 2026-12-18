@@ -164,8 +164,8 @@ class QrTests(unittest.TestCase):
 
     def test_fixed_amount_is_not_changed(self):
         # A person is paid from inside PhonePe, so this link must carry no payment
-        self.assertEqual(self.run_js("u.openPhonePe('android')"), "intent://#Intent;scheme=phonepe;package=com.phonepe.app;end")
-        self.assertEqual(self.run_js("u.openPhonePe('iphone')"), "phonepe://")
+        self.assertEqual(self.run_js("u.openPhonePe('android')"), "intent://home#Intent;scheme=phonepe;package=com.phonepe.app;end")
+        self.assertEqual(self.run_js("u.openPhonePe('iphone')"), "phonepe://home")
         self.assertEqual(self.run_js("u.parseQr('upi://pay?pa=9000000000@ibl&pn=Asha&mc=0000').shop"), False)
         self.assertEqual(self.run_js("u.payQuery(u.parseQr('upi://pay?pa=a@bank&am=99&cu=INR'), 5)"), "pa=a@bank&am=99&cu=INR")
 
