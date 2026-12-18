@@ -234,7 +234,7 @@ byId('payNow').onclick = async () => {
         byId(wrong).focus();
         return toast(wrong === 'amount' ? 'Enter the amount first.' : 'Type the shop or person’s name first.', true);
     }
-    if (canRemind && Notification.permission !== 'granted' && !localStorage.getItem(NO_REMINDER)) return askReminder(() => goPay(amount, name));
+    if (shouldAsk()) return askReminder(() => goPay(amount, name));
     goPay(amount, name);
 };
 function goPay(amount, name) {
@@ -274,17 +274,28 @@ byId('useId').onclick = () => {
 // ── Coming back from PhonePe ──
 // PhonePe cannot send people back or say if they paid, so a notification asks instead
 const canRemind = Boolean(DEVICE) && !IS_DEMO && 'serviceWorker' in navigator && 'Notification' in window;
-const NO_REMINDER = `noReminder:${ME}`;  // ask by ourselves only once
-const BLOCKED = html`<b>Your phone is blocking notifications.</b> In its settings, open Apps, Chrome, Notifications and turn them on. If they are on already, tap the icon left of the address here, then Permissions.`;
+const REMINDER = `reminder:${ME}`;  // 'no' when they said no thanks, 'blocked' when they said yes but the browser refused
+const BLOCKED = html`<b>Notifications are blocked for this site.</b> Tap the icon left of the address, then Permissions, and allow Notifications. If it is not listed there, open your phone’s settings, then Apps, Chrome, Notifications, and turn them on.`;
+const BACK_HELP = byId('backHelp').textContent;
+/** Ask once, and again if a block was lifted but not yet allowed. */
+const shouldAsk = () => canRemind && (Notification.permission === 'default' ? localStorage.getItem(REMINDER) !== 'no'
+    : Notification.permission === 'denied' && !localStorage.getItem(REMINDER));
 const worker = () => navigator.serviceWorker.getRegistration('/');
 function offerReminder() {
-    byId('comeBack').hidden = !canRemind || Notification.permission === 'granted' || !byId('scan').hidden;
-    if (canRemind && Notification.permission === 'granted') navigator.serviceWorker.register('/sw.js').catch(() => {});
+    if (!canRemind) return;
+    const state = Notification.permission, wanted = localStorage.getItem(REMINDER) === 'blocked';
+    byId('comeBack').hidden = state === 'granted' || !byId('scan').hidden;
+    fill('backHelp', state === 'denied' && wanted ? BLOCKED : BACK_HELP);
+    if (state === 'granted' && wanted) {
+        localStorage.removeItem(REMINDER);
+        toast('Notifications are on. One will ask if you paid.');
+    }
+    if (state === 'granted') navigator.serviceWorker.register('/sw.js').catch(() => {});
 }
 byId('allowBack').onclick = async () => {
     const answer = await Notification.requestPermission();
+    if (answer === 'denied') localStorage.setItem(REMINDER, 'blocked');
     offerReminder();
-    if (answer === 'denied') fill('backHelp', BLOCKED);
     if (answer !== 'granted') return;
     toast('Done. A notification will bring you back after you pay.');
     if (!byId('waiting').hidden) remind();  // they left for PhonePe before allowing it
@@ -295,12 +306,12 @@ function askReminder(go) {
         <div class="dialog-foot"><button class="btn" type="button" data-no>No thanks</button><button class="btn main" type="button" data-yes>Yes, notify me</button></div>`);
     const no = dialog.querySelector('[data-no]'), yes = dialog.querySelector('[data-yes]'), note = dialog.querySelector('[data-note]');
     const leave = () => { dialog.close(); go(); };
-    no.onclick = () => { localStorage.setItem(NO_REMINDER, '1'); leave(); };
+    no.onclick = () => { localStorage.setItem(REMINDER, 'no'); leave(); };
     yes.onclick = async () => {
         yes.disabled = true;
         const answer = await Notification.requestPermission();
+        if (answer === 'denied') localStorage.setItem(REMINDER, 'blocked');
         offerReminder();
-        if (answer === 'denied') localStorage.setItem(NO_REMINDER, '1');
         note.innerHTML = toMarkup(answer === 'granted' ? html`<b>Notifications are on.</b> Pay in PhonePe, then press Paid on the notification.`
             : answer === 'denied' ? html`${BLOCKED} You can still pay now and come back yourself.` : html`Notifications are still off. You can pay now and come back yourself.`);
         no.hidden = true;
