@@ -197,7 +197,12 @@ def check_goals(transactions, settings, now=None):
     target = goal.get("monthly_target") or 0
     if goal.get("enabled") and target > 0 and known:
         kept = round(money["amount"] - money["spent"], 2)
+        # Payments that were never added are not in "spent", so the account itself is the most that can be kept
+        account_now = (account(transactions, real_balance(settings)) or {}).get("now")
+        capped = account_now is not None and kept > account_now
+        kept = account_now if capped else kept
         progress = {
+            "capped": capped,
             "target": target, "current": kept, "income": money["amount"], "expenses": money["spent"],
             "percentage": kept / target * 100, "remaining": max(target - kept, 0),
             "status": "achieved" if kept >= target else "negative" if kept < 0 else "in_progress",

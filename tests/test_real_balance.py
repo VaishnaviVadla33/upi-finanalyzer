@@ -46,6 +46,19 @@ class AccountTests(unittest.TestCase):
             self.assertIsNone(ledger.real_balance(settings))
 
 
+class GoalTests(unittest.TestCase):
+    SETTINGS = {"monthly_money": 500, "savings_goal": {"monthly_target": 500, "enabled": True}}
+
+    def test_cannot_keep_more_than_is_in_the_account(self):
+        goal = ledger.check_goals([], dict(self.SETTINGS, real_balance={"amount": 10.0, "at": "2026-03-17 09:00"}), NOW)[0]
+        self.assertEqual((goal["current"], goal["capped"], goal["status"]), (10, True, "in_progress"))
+
+    def test_entries_decide_when_the_account_has_enough(self):
+        goal = ledger.check_goals([], dict(self.SETTINGS, real_balance={"amount": 9000.0, "at": "2026-03-17 09:00"}), NOW)[0]
+        self.assertEqual((goal["current"], goal["capped"], goal["status"]), (500, False, "achieved"))
+        self.assertFalse(ledger.check_goals([], self.SETTINGS, NOW)[0]["capped"])
+
+
 class PayTests(unittest.TestCase):
     def test_warns_when_a_payment_is_more_than_the_account(self):
         settings = {"real_balance": {"amount": 200.0, "at": "2026-03-01 09:00"}}  # before the checks' "now"

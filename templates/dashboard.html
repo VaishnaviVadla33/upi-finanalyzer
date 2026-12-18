@@ -107,6 +107,7 @@
     const goal = data.savings_progress, goalOn = data.goal_on;
     fill('goal', goal ? html`<p><b class="num">${money(goal.current)}</b> kept of ${money(goal.target)}</p>
             <div class="meter ${goal.current < 0 ? 'over' : ''}"><i style="width:${Math.max(0, Math.min(100, goal.percentage))}%"></i></div>
+            ${goal.capped ? html`<p class="soft small">Your entries say more, but only ${money(goal.current)} is in your account. Payments you did not add took the rest.</p>` : ''}
             <p class="soft small">${goal.status === 'achieved' ? 'You are past this month’s goal.' : goal.current < 0 ? 'You have spent more than this month’s money.' : `${money(goal.remaining)} to go this month.`}</p>
             ${IS_DEMO ? '' : html`<button class="btn small" style="margin-top:.6rem" type="button" id="emailGoal">Email me this</button>`}`
         : goalOn ? html`<p class="soft">Tell us how much money you have for the month to see your progress.</p><br><a class="btn small" href="/plan">Set an amount</a>`
