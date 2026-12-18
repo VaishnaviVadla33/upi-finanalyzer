@@ -96,10 +96,16 @@ def check_budget(say, payee, amount, transactions, settings, now):
         else:
             say("careful" if limit["percentage"] >= 80 else "ok", f"{limit['name']}: {rupees(left)} left for {period} after this.", "/settings#alerts")
 
+    left = ledger.account(after, ledger.real_balance(settings))
+    if left and left["now"] < 0:
+        say("stop", f"You have about {rupees(left['now'] + amount)} in your account, so this payment may fail.", "/dashboard")
+    elif left:
+        say("careful" if left["now"] < amount else "ok", f"About {rupees(left['now'])} left in your account after this.", "/dashboard")
+
     plan, then = planner.make_plan(transactions, settings, now), planner.make_plan(after, settings, now)
     safe, next_safe = plan["safe"], then["safe"]
     if not safe["ready"]:
-        if not limits:
+        if not limits and not left:
             say("careful", "No budget is set, so this cannot be checked. Add the money you have for this month to get warnings.", "/plan")
         return
     usual = safe["source"] == "usual"

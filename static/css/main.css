@@ -404,3 +404,6 @@ input.pay-amount:not([type=checkbox]) { font-family: var(--print); font-size: 2r
 .checks .careful { border-color: var(--foil); background: var(--warn-paper); }
 .checks .stop { border-color: var(--bad-text); color: var(--bad-text); background: var(--warn-paper); }
 #payId { overflow-wrap: anywhere; }
+.balance-side { display: grid; gap: .5rem; justify-items: end; }
+.balance-note { flex-basis: 100%; display: grid; gap: .6rem; }
+@media (max-width: 40rem) { .balance-side { justify-items: start; } }

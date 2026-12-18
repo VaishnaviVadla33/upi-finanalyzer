@@ -40,13 +40,50 @@ def oldest_first(transactions):
     return sorted(transactions, key=lambda t: (t["date"], t["time"]))
 
 
-def with_balance(transactions):
-    """Add the running balance after each entry, oldest first."""
+def with_balance(transactions, real=None):
+    """
+    Add the running balance after each entry, oldest first.
+
+    real is the amount the person said was in their account at a moment ({"amount", "at"}). Then balances count on from
+    it, and entries up to that moment get None: payments that were never added make any earlier balance a guess.
+    """
     balance, result = 0, []
     for transaction in oldest_first(transactions):
         balance += signed(transaction)
         result.append(dict(transaction, balance=round(balance, 2)))
+    if real:
+        offset = real["amount"] - balance_at(result, real["at"])
+        for row in result:
+            row["balance"] = round(row["balance"] + offset, 2) if moment(row) > real["at"] else None
     return result
+
+
+def moment(transaction):
+    """"2026-12-18 14:05", to compare an entry with the time a real balance was given."""
+    return f"{transaction['date']} {transaction['time'] or '00:00'}"
+
+
+def balance_at(rows, at):
+    """The entries' balance at that moment (rows from with_balance, before any real balance is applied)."""
+    return next((row["balance"] for row in reversed(rows) if moment(row) <= at), 0)
+
+
+def account(transactions, real):
+    """What is in the account now, from the real balance the person gave and the entries since then."""
+    if not real:
+        return None
+    since = [t for t in transactions if moment(t) > real["at"]]
+    added = sum(t["amount"] for t in since if t["payment_type"] == "credit")
+    spent = sum(t["amount"] for t in since if t["payment_type"] == "debit")
+    return {"amount": real["amount"], "at": real["at"], "now": round(real["amount"] + added - spent, 2),
+            "added": round(added, 2), "spent": round(spent, 2),
+            # Above zero: money left the account that is not in the entries. Adding an old receipt makes it smaller.
+            "missing": round(balance_at(with_balance(transactions), real["at"]) - real["amount"], 2)}
+
+
+def real_balance(settings):
+    real = (settings or {}).get("real_balance")
+    return real if isinstance(real, dict) and isinstance(real.get("amount"), (int, float)) and real.get("at") else None
 
 
 def signed(transaction):
@@ -62,7 +99,7 @@ def last_months(now, count):
     return keys[::-1]
 
 
-def summarise(transactions, now=None, months=6, recent=8):
+def summarise(transactions, now=None, months=6, recent=8, real=None):
     now = now or datetime.now(IST)
     totals = defaultdict(lambda: {"in": 0.0, "out": 0.0})
     categories = defaultdict(lambda: defaultdict(float))
@@ -75,9 +112,10 @@ def summarise(transactions, now=None, months=6, recent=8):
             categories[month][t["payee_type"]] += t["amount"]
 
     keys = last_months(now, months)
-    entries = with_balance(transactions)
+    entries = with_balance(transactions, real)
     return {
-        "balance": entries[-1]["balance"] if entries else 0,
+        "balance": round(sum(signed(t) for t in transactions), 2),
+        "account": account(transactions, real),
         "total_income": round(sum(m["in"] for m in totals.values()), 2),
         "total_expenses": round(sum(m["out"] for m in totals.values()), 2),
         "transaction_count": len(transactions),

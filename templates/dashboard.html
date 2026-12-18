@@ -25,7 +25,8 @@
         <section class="sheet passbook" aria-labelledby="balanceLabel">
             <div class="passbook-top">
                 <div><p class="soft" id="balanceLabel">Balance of the entries you added</p><p class="balance" id="balance">…</p></div>
-                <p class="soft small" id="entryCount"></p>
+                <div class="balance-side"><p class="soft small" id="entryCount"></p><button class="btn small" type="button" id="setBalance">Set real balance</button></div>
+                <div class="balance-note" id="balanceNote" hidden></div>
             </div>
             <table class="ledger" id="ledger"><tbody></tbody></table>
             <div class="passbook-foot"><a class="btn small" href="/history">See all entries</a></div>
@@ -60,9 +61,21 @@
     const now = data.months.at(-1), before = data.months.at(-2);
 
     // People who only add payments they make would see a meaningless negative balance
-    const hasIncome = data.total_income > 0;
-    byId('balanceLabel').textContent = hasIncome ? 'Balance of the entries you added' : 'Total of the payments you added';
-    byId('balance').textContent = money(hasIncome ? data.balance : data.total_expenses);
+    const real = data.account, hasIncome = data.total_income > 0 || Boolean(real);
+    byId('balanceLabel').textContent = real ? 'In your account now' : data.total_income > 0 ? 'Balance of the entries you added' : 'Total of the payments you added';
+    byId('balance').textContent = money(real ? real.now : data.total_income > 0 ? data.balance : data.total_expenses);
+    byId('balance').classList.toggle('out', Boolean(real && real.now < 0));
+    byId('setBalance').textContent = real ? 'Update balance' : 'Set real balance';
+    byId('setBalance').onclick = () => askBalance(real);
+    byId('balanceNote').hidden = !real;
+    if (real) {
+        const [day, time] = real.at.split(' '), moved = real.added || real.spent;
+        const gap = Math.abs(real.missing) >= 1 ? html`<p class="message">${real.missing > 0
+            ? html`<b>${money(real.missing)} left your account without an entry</b> before then. Add those receipts if you have them, or leave it: the balance stays right either way.`
+            : html`<b>${money(-real.missing)} came in without an entry</b> before then.`}</p>` : '';
+        fill('balanceNote', html`<p class="soft small">You set ${money(real.amount)} on ${dayName(day)}, ${clock(time)}${moved
+            ? `. Since then: ${money(real.added)} in, ${money(real.spent)} out.` : '. It changes as you add payments after that.'}</p>${gap}`);
+    }
     byId('entryCount').textContent = data.transaction_count ? plural(data.transaction_count, 'entry', 'entries') : '';
     byId('start').hidden = data.transaction_count > 0;
     if (data.transaction_count) {
@@ -71,6 +84,9 @@
         byId('ledger').outerHTML = toMarkup(html`<div class="empty"><h3>No entries yet</h3><p>Your payments will be listed here.</p></div>`);
     }
 
+    if (real && data.recent_transactions.some(t => t.balance === null)) {
+        byId('ledger').insertAdjacentHTML('afterend', toMarkup(html`<p class="soft small passbook-foot">No balance is shown for entries before you set your real balance.</p>`));
+    }
     byId('monthTitle').textContent = monthName(now.month, true);
     fill('month', html`<div><dt>Money in</dt><dd class="in">${money(now.in)}</dd></div>
         <div><dt>Money out</dt><dd class="out">${money(now.out)}</dd></div>
@@ -80,6 +96,7 @@
     const { safe, forecast, bills, month_end: end } = data.plan, usual = safe.source === 'usual', next = bills.find(b => b.late <= 10);
     fill('todayFacts', html`<div><dt>${usual ? 'Today, to match your usual month' : 'Safe to spend today'}</dt>${!safe.ready ? html`<dd>₹-</dd><small>Set an amount for the month in your plan</small>`
             : safe.short ? html`<dd class="out">₹0</dd><small>${money(safe.short)} over ${usual ? 'your usual month' : 'this month’s plan'}</small>`
+            : real && safe.left > real.now ? html`<dd class="${real.now > 0 ? 'in' : 'out'}">${money(Math.max(0, real.now))}</dd><small>all that is in your account</small>`
             : html`<dd class="${safe.left < 0 ? 'out' : 'in'}">${money(safe.left)}</dd><small>${safe.left < 0 ? `over today’s ${money(safe.share)}` : usual ? 'after bills' : 'after bills and savings'}</small>`}</div>
         <div><dt>Next bill</dt>${next ? html`<dd>${money(next.amount)}</dd><small>${next.name}, ${next.late ? 'expected' : 'due'} ${dayName(next.due)}</small>` : html`<dd>None</dd><small>Found after three repeats</small>`}</div>
         <div class="wide"><dt>${usual && forecast ? `Heading ${forecast.keep < 0 ? 'above' : 'below'} your usual` : forecast && forecast.keep < 0 ? 'Likely to be short' : 'Likely to keep'}</dt>${forecast ? html`<dd class="${forecast.keep < 0 ? 'out' : ''}">${money(Math.abs(forecast.keep))}</dd><small>by ${dayName(end)}</small>` : html`<dd>₹-</dd><small>Needs two weeks of entries</small>`}</div>
@@ -102,5 +119,22 @@
         : html`<ul class="note-list">${over.map(a => html`<li><b class="out">${a.name} is over its limit</b><br>
             <span class="soft">${money(a.current)} spent, ${a.type} limit ${money(a.limit)}</span></li>`)}</ul>`);
 })();
+
+function askBalance(real) {
+    const dialog = openDialog('Your real balance', html`<form class="form" id="balanceForm">
+        <p>Payments you never added make the total here wrong. Check your balance in PhonePe or your bank app and type it here.
+            From now on, payments you add count from this amount.</p>
+        <div class="field"><label for="realAmount">Money in your account now (₹)</label>
+            <input id="realAmount" type="number" min="0" step="0.01" inputmode="decimal" required value="${real ? real.now : ''}"></div>
+        <p class="soft small">Your entries stay as they are, so your spending charts do not change.</p>
+        <div class="dialog-foot">${real ? html`<button class="btn" type="button" id="forget">Stop using it</button>` : ''}
+            <button class="btn main" type="submit">Save balance</button></div></form>`);
+    const save = async (button, amount) => {
+        if ((await send(button, '/api/user-settings/real-balance', 'PUT', { amount })).success) location.reload();
+    };
+    dialog.querySelector('#balanceForm').onsubmit = event => { event.preventDefault(); save(event.submitter, byId('realAmount').value); };
+    if (real) dialog.querySelector('#forget').onclick = event => save(event.target, '');
+    byId('realAmount').focus();
+}
 </script>
 {% endblock %}

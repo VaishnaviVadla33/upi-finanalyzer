@@ -1028,7 +1028,7 @@ def dashboard_data():
     try:
         transactions = load_transactions(session['user_email'])
         settings = load_settings(session['user_email'])
-        data = ledger.summarise(transactions)
+        data = ledger.summarise(transactions, real=ledger.real_balance(settings))
         data['plan'] = planner.make_plan(transactions, settings)
         data['savings_progress'], data['triggered_alerts'], _ = ledger.check_goals(transactions, settings)
         data['goal_on'] = bool((settings.get('savings_goal') or {}).get('enabled'))
@@ -1097,6 +1097,28 @@ def set_monthly_money():
                     'alerts': check_alerts(session['user_email'])})
 
 
+@app.route('/api/user-settings/real-balance', methods=['PUT'])
+@login_required
+def set_real_balance():
+    """Remember what is really in the account now. Entries after this moment count on from it. Empty forgets it."""
+    text = str((request.get_json(silent=True) or {}).get('amount') or '').strip().replace(',', '')
+    try:
+        amount = round(float(text), 2) if text else None
+    except ValueError:
+        amount = -1.0
+    if amount is not None and not 0 <= amount < 1e9:
+        return jsonify({'success': False, 'message': 'Enter the amount in your account, 0 or more.'})
+    if not db:
+        return jsonify({'success': False, 'message': 'Database not available.'})
+    real = {'amount': amount, 'at': datetime.now(ledger.IST).strftime('%Y-%m-%d %H:%M')} if amount is not None else None
+    try:
+        user_settings_collection.document(session['user_email']).set({'real_balance': real}, merge=True)
+    except Exception as e:
+        return problem(e, 'Could not save that. Please try again.')
+    _pay_cache.pop(session.get('demo_id') or session['user_email'], None)
+    return jsonify({'success': True, 'message': 'Balance saved.' if real else 'Balance removed. Totals come from your entries again.'})
+
+
 @app.route('/api/transactions')
 @login_required
 def get_all_transactions():
@@ -1104,7 +1126,8 @@ def get_all_transactions():
     if not db:
         return jsonify({'success': False, 'message': 'Database not available.'})
     try:
-        entries = ledger.with_balance(load_transactions(session['user_email']))
+        email = session['user_email']
+        entries = ledger.with_balance(load_transactions(email), ledger.real_balance(load_settings(email)))
         return jsonify({'success': True, 'transactions': entries[::-1]})
     except Exception as e:
         print(f"Loading entries failed: {type(e).__name__}")

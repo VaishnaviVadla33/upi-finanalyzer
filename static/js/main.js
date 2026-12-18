@@ -117,7 +117,7 @@ const ledgerRow = (t, extra = '', i = 0) => html`<tr style="--i:${i}">
     <td class="when">${dayName(t.date)} <small>${clock(t.time)}</small></td>
     <td class="what"><b>${t.name}</b><small>${t.who ? `${t.who}, ` : ''}${categoryLabel(t.payee_type)}</small></td>
     <td class="amount out">${isOut(t) ? money(t.amount) : ''}</td><td class="amount in">${isOut(t) ? '' : money(t.amount)}</td>${extra}</tr>`;
-const balanceCell = t => html`<td class="amount running">${money(t.balance)}</td>`;
+const balanceCell = t => html`<td class="amount running">${t.balance === null ? '' : money(t.balance)}</td>`;
 
 // ── Charts ──────────────────────────────────────────────────────────────────
 function niceAxis(value) {
