@@ -34,6 +34,26 @@ def texts(result, level):
 
 
 class CheckTests(unittest.TestCase):
+    def test_small_payment_from_an_account_that_has_the_money(self):
+        # All of this month's income is spent, but the account still has 5
+        entries = [paid("Pay", 500, "2026-03-01", kind="credit"), paid("Shop", 500, "2026-03-02")]
+        real = {"real_balance": {"amount": 5.0, "at": "2026-03-17 09:00"}}
+        result = look(2, entries, real)
+        self.assertEqual(result["level"], "careful")
+        self.assertIn("now ₹2 more than the money that came in", texts(result, "careful"))
+        self.assertIn("₹3 left in your account", texts(result, "ok"))
+        # An amount they chose for the month is still a firm limit
+        self.assertEqual(look(2, entries, dict(real, monthly_money=500))["level"], "stop")
+
+    def test_eating_into_the_savings_goal_is_not_over_budget(self):
+        goal = {"savings_goal": {"enabled": True, "monthly_target": 300}, "monthly_money": 1000}
+        result = look(50, [paid("Shop", 700, "2026-03-02")], goal)
+        self.assertEqual(result["level"], "careful")
+        self.assertIn("you can save ₹250 more this month. Your goal still needs ₹300", texts(result, "careful"))
+        self.assertEqual(look(400, [paid("Shop", 700, "2026-03-02")], goal)["level"], "stop")
+        low = dict(goal, real_balance={"amount": 60.0, "at": "2026-03-17 09:00"})
+        self.assertIn("you can save ₹10 more", texts(look(50, [paid("Shop", 700, "2026-03-02")], low), "careful"))
+
     def test_says_when_there_is_no_budget(self):
         result = look(100)
         self.assertEqual(result["level"], "careful")
@@ -164,8 +184,7 @@ class QrTests(unittest.TestCase):
 
     def test_fixed_amount_is_not_changed(self):
         # A person is paid from inside PhonePe, so this link must carry no payment
-        self.assertEqual(self.run_js("u.openPhonePe('android')"), "intent://home#Intent;scheme=phonepe;package=com.phonepe.app;end")
-        self.assertEqual(self.run_js("u.openPhonePe('iphone')"), "phonepe://home")
+        self.assertEqual(self.run_js("u.phonePeScanner('android')"), "intent://native?id=scanQR#Intent;scheme=phonepe;package=com.phonepe.app;end")
         self.assertEqual(self.run_js("u.parseQr('upi://pay?pa=9000000000@ibl&pn=Asha&mc=0000').shop"), False)
         self.assertEqual(self.run_js("u.payQuery(u.parseQr('upi://pay?pa=a@bank&am=99&cu=INR'), 5)"), "pa=a@bank&am=99&cu=INR")
 

@@ -56,7 +56,7 @@ function phonePeLink(payee, amount, device) {
         : device === 'iphone' ? `phonepe://pay?${query}` : null;
 }
 
-/** Opens PhonePe without a payment (it closes again at once without "home"). PhonePe declines links that pay a person, so those are paid from inside it. */
-const openPhonePe = device => device === 'android' ? 'intent://home#Intent;scheme=phonepe;package=com.phonepe.app;end' : device === 'iphone' ? 'phonepe://home' : null;
+/** Opens PhonePe's own scanner. PhonePe declines links that pay a person, so those are paid from inside it. */
+const phonePeScanner = device => device === 'android' ? 'intent://native?id=scanQR#Intent;scheme=phonepe;package=com.phonepe.app;end' : device === 'iphone' ? 'phonepe://native?id=scanQR' : null;
 
-if (typeof module !== 'undefined') module.exports = { parseQr, payQuery, phonePeLink, openPhonePe, readTags };
+if (typeof module !== 'undefined') module.exports = { parseQr, payQuery, phonePeLink, phonePeScanner, readTags };

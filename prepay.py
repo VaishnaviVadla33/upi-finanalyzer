@@ -38,8 +38,8 @@ def check(payee, amount, transactions, settings, now=None):
     now = now or datetime.now(ledger.IST)
     today, messages = now.strftime("%Y-%m-%d"), []
 
-    def say(level, text, url=None, word=None):
-        messages.append({"level": level, "text": text, "url": url, "word": word})
+    def say(level, text, url=None, word=None, account=False):
+        messages.append({"level": level, "text": text, "url": url, "word": word, "account": account})
 
     paid = [t for t in ledger.oldest_first(transactions) if t["payment_type"] == "debit"]
     same_id = [t for t in paid if t["upi_id"] and t["upi_id"] == payee["upi_id"]]
@@ -49,9 +49,7 @@ def check(payee, amount, transactions, settings, now=None):
     before = [t for t in paid if t in same_id or t in same_name]
 
     other_ids = {t["upi_id"] for t in same_name if t["upi_id"]} - {payee["upi_id"]}
-    if not before:
-        say("careful", "You have no earlier payment to this UPI ID here. Check the name in PhonePe before you enter your PIN.")
-    elif not same_id and other_ids:
+    if before and not same_id and other_ids:
         say("careful", f"You paid {name} before with a different UPI ID. Shops do change QRs, but check that this one is theirs.")
     if amount and before:
         usual = median(t["amount"] for t in before[-10:])
@@ -65,6 +63,8 @@ def check(payee, amount, transactions, settings, now=None):
             say("careful", f"You already saved {rupees(amount)} to {again['name']} today at {again['time']}.")
     if amount:
         check_budget(say, dict(payee, name=name or "This payment", category=category), amount, transactions, settings, now)
+    if not before:  # last, because a budget warning says more about this payment
+        say("careful", "You have no earlier payment to this UPI ID here. Check the name in PhonePe before you enter your PIN.")
 
     in_account = ledger.account(transactions, ledger.real_balance(settings), ledger.savings_moves(settings))
     messages.sort(key=lambda m: -LEVELS.index(m["level"]))
@@ -96,7 +96,7 @@ def check_budget(say, payee, amount, transactions, settings, now):
     if left and left["now"] < 0:
         say("stop", f"You have about {rupees(max(0, left['now'] + amount))} in your account, so PhonePe cannot pay this. If you have more, update your balance.", word="Not enough money")
     elif left:
-        say("careful" if left["now"] < amount else "ok", f"About {rupees(left['now'])} left in your account after this.", "/dashboard")
+        say("careful" if left["now"] < amount else "ok", f"About {rupees(left['now'])} left in your account after this.", "/dashboard", account=True)
 
     else:
         most = ledger.available(transactions, settings)
@@ -106,13 +106,13 @@ def check_budget(say, payee, amount, transactions, settings, now):
 
     limits = [limit for limit in ledger.limits_in_use(after, settings, now) if limit["category"] in ("all", payee["category"])]
     for limit in limits:
-        period, left = PERIODS.get(limit["type"], "this month"), limit["limit"] - limit["current"]
-        if left < 0:
-            had = left + amount
-            say("stop", f"{limit['name']}: this goes {rupees(left)} over your {rupees(limit['limit'])} limit for {period}."
+        period, room = PERIODS.get(limit["type"], "this month"), limit["limit"] - limit["current"]
+        if room < 0:
+            had = room + amount
+            say("stop", f"{limit['name']}: this goes {rupees(room)} over your {rupees(limit['limit'])} limit for {period}."
                 if had > 0 else f"{limit['name']}: you are already over your {rupees(limit['limit'])} limit for {period}.", "/settings#alerts")
         else:
-            say("careful" if limit["percentage"] >= 80 else "ok", f"{limit['name']}: {rupees(left)} left for {period} after this.", "/settings#alerts")
+            say("careful" if limit["percentage"] >= 80 else "ok", f"{limit['name']}: {rupees(room)} left for {period} after this.", "/settings#alerts")
 
     plan, then = planner.make_plan(transactions, settings, now), planner.make_plan(after, settings, now)
     safe, next_safe = plan["safe"], then["safe"]
@@ -121,7 +121,18 @@ def check_budget(say, payee, amount, transactions, settings, now):
             say("careful", "No budget is set, so this cannot be checked. Add the money you have for this month to get warnings.", "/plan")
         return
     usual = safe["source"] == "usual"
-    if next_safe["short"]:
+    put_away = max(0, ledger.moved(ledger.savings_moves(settings), now.strftime("%Y-%m")))
+    to_save = max(0, next_safe["goal"] - put_away)  # kept aside for the goal, but not moved yet
+    covered = left and left["now"] >= next_safe["bills"]
+    if next_safe["short"] and not usual and next_safe["short"] <= to_save:
+        can_save = to_save - next_safe["short"]
+        if left:
+            can_save = max(0, min(can_save, left["now"]))
+        say("careful", f"After this you can save {rupees(can_save)} more this month. Your goal still needs {rupees(to_save)}.", "/plan")
+    elif next_safe["short"] and safe["source"] == "income" and covered:
+        # The account is known to have the money, so this is worth saying but is no reason to stop
+        say("careful", f"Spending and bills this month are now {rupees(next_safe['short'] - to_save)} more than the money that came in.", "/plan")
+    elif next_safe["short"]:
         over = f"{rupees(next_safe['short'])} {'more than you spend in a usual month' if usual else 'past the money you have this month, after bills and savings'}"
         say("careful" if usual else "stop", f"{'You are already over. This' if safe['short'] else 'This'} takes you {over}.", "/plan")
     elif next_safe["left"] < 0:
