@@ -3,18 +3,20 @@
 
 {% block content %}
 <header class="page-head">
-    <div><h1>Scan and pay</h1><p id="intro">Scan the shop’s QR here first. See if it fits your budget, then pay in PhonePe.</p></div>
+    <div><h1>Scan and pay</h1><p id="intro">See if it fits your budget, then pay in PhonePe.</p></div>
 </header>
 
 <div class="pay">
     <section class="sheet form" id="waiting" hidden aria-labelledby="waitingTitle">
         <div><h2 id="waitingTitle">Did the payment go through?</h2><p class="soft" id="waitingFor"></p></div>
-        <div id="byHand" hidden></div>
-        <p>Look for “Payment successful” in PhonePe. Nothing is saved until you press Paid.</p>
         <div class="pay-buttons"><button class="btn main" type="button" id="paid">Paid</button>
             <button class="btn" type="button" id="notPaid">Not paid</button></div>
-        <div id="declined" hidden><p class="small soft">Did PhonePe decline it? No money was taken. It should accept the same QR from inside the app.</p>
-            <p><button class="btn small" type="button" id="useId">Pay inside PhonePe</button></p></div>
+        <p class="small soft">Look for “Payment successful” in PhonePe. Nothing is saved until you press Paid.</p>
+        <details class="more" id="again"><summary>Have not paid yet?</summary>
+            <div id="byHand" hidden></div>
+            <div id="declined" hidden><p class="soft">Did PhonePe decline it? No money was taken. It should accept the same QR from inside the app.</p>
+                <p><button class="btn small" type="button" id="useId">Pay inside PhonePe</button></p></div>
+        </details>
     </section>
 
     <section class="sheet form" id="scan" aria-label="Scan a QR">
@@ -22,7 +24,7 @@
         <p id="scanHelp" role="status" hidden></p>
         <div class="pay-buttons">
             <button class="btn main" type="button" id="camera">{{ ui.icon('scan') }} Scan with camera</button>
-            <button class="btn" type="button" id="picture">Choose a QR picture</button>
+            <button class="btn" type="button" id="picture">Use a QR photo</button>
             {% if demo %}<button class="btn" type="button" id="sample">Try a sample QR</button>{% endif %}
         </div>
         <input type="file" id="qrFile" accept="image/*" hidden>
@@ -91,7 +93,7 @@ function help(text, bad = false) {
 
 async function startCamera() {
     if (stream) return stopCamera();
-    if (!navigator.mediaDevices?.getUserMedia) return help('This browser cannot use the camera here. It needs a secure (https) address. Choose a QR picture instead.', true);
+    if (!navigator.mediaDevices?.getUserMedia) return help('This browser cannot use the camera here. It needs a secure (https) address. Use a QR photo instead.', true);
     help('Starting the camera…');
     try {
         const read = await getReader();
@@ -113,7 +115,7 @@ async function startCamera() {
     } catch (error) {
         stopCamera();
         help({ NotAllowedError: 'Camera access is blocked. Allow it in your browser’s site settings, or choose a QR picture.',
-            NotFoundError: 'No camera was found. Choose a QR picture instead.' }[error.name] || 'The camera could not start. Choose a QR picture instead.', true);
+            NotFoundError: 'No camera was found. Use a QR photo instead.' }[error.name] || 'The camera could not start. Use a QR photo instead.', true);
     }
 }
 function stopCamera() {
@@ -257,7 +259,8 @@ function showWaiting() {
     byId('waitingFor').textContent = `${money(entry.amount)} to ${entry.name}, ${dayName(entry.date)}, ${clock(entry.time)}`;
     byId('byHand').hidden = !entry.by_hand;
     byId('declined').hidden = entry.by_hand || !DEVICE || IS_DEMO;
-    if (entry.by_hand) fill('byHand', html`<p>In PhonePe, scan the same QR, type <b>${money(entry.amount)}</b> and pay.</p>
+    byId('again').hidden = byId('byHand').hidden && byId('declined').hidden;
+    if (entry.by_hand) fill('byHand', html`<p>In PhonePe’s scanner, scan the same QR, type <b>${money(entry.amount)}</b> and pay.</p>
         <p class="pay-buttons"><a class="btn small" href="${phonePeScanner(DEVICE) || '#'}">Open PhonePe’s scanner</a><button class="btn small" type="button" data-copy>Copy UPI ID</button></p>`);
     show('waiting');
 }

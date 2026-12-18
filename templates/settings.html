@@ -3,6 +3,7 @@
 
 {% block content %}
 <header class="page-head"><div><h1>Settings</h1></div></header>
+<nav class="jump" aria-label="Settings sections">{% for id, label in [('goal', 'Savings goal'), ('alerts', 'Limits'), ('notifications', 'Notifications'), ('categories', 'Categories'), ('details', 'Your details'), ('password', 'Password'), ('appearance', 'Appearance'), ('data', 'Your data')] %}<a href="#{{ id }}">{{ label }}</a>{% endfor %}</nav>
 
 <div class="stack">
     <div class="cols half">
@@ -52,7 +53,7 @@
             <ul class="people" id="ruleList"></ul>
         </section>
 
-        <section class="sheet">
+        <section class="sheet" id="details">
             <h2>Your details</h2><br>
             <form class="form" id="nameForm">
                 <div class="field"><label for="name">Name</label><input id="name" maxlength="80" autocomplete="name" required value="{{ user_name or '' }}"></div>
@@ -61,7 +62,7 @@
             </form>
         </section>
 
-        <section class="sheet">
+        <section class="sheet" id="password">
             <h2>Password</h2><br>
             {% if demo %}<p class="soft">The demo has no password. You can change yours here once you have an account.</p>
             {% else %}<form class="form" id="passwordForm">
@@ -72,7 +73,7 @@
         </section>
     </div>
 
-    <section class="sheet">
+    <section class="sheet" id="appearance">
         <h2>Appearance</h2><br>
         <div class="row" id="theme" role="radiogroup" aria-label="Appearance" style="gap:1.5rem">
             <label class="check"><input type="radio" name="theme" value="auto"><span>Match my device</span></label>
@@ -81,7 +82,7 @@
         </div>
     </section>
 
-    <section class="sheet">
+    <section class="sheet" id="data">
         <h2>Your data</h2><p class="soft">Download a copy for a spreadsheet, or delete every entry with your goal, savings, limits, plan and remembered categories. Your account and groups stay.</p><br>
         <div class="row"><button class="btn" type="button" id="download">{{ ui.icon('download') }} Download all entries</button>
             <button class="btn danger" type="button" id="deleteAll">{{ ui.icon('bin') }} Delete all entries</button></div>

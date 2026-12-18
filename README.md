@@ -31,8 +31,8 @@ in-memory copy, so the demo never reads or writes the real database, sends email
   month with the person's own usual month and says so
 - **Notifications**: in the app, on a phone or computer (Web Push, even when the app is closed) and by email. Sent once per
   period at 80% and 100% of a limit, when savings are being spent, and at 25% above a usual month
-- **Spending**: months, categories, most-paid names and a weekday by time-of-day map
-- **All entries**: search, filter, edit, delete and download as CSV
+- **Stats**: months, categories, most-paid names and a weekday by time-of-day map
+- **Entries**: search, filter, edit, delete and download as CSV
 - **Groups**: invite by code, approve members, see shared spending and an equal-split view
 - **Settings**: savings goal, daily to yearly limits, name, password, light or dark, delete all entries
 

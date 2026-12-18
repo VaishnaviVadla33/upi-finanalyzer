@@ -1,9 +1,9 @@
 {
   "name": "FinAnalyzer",
   "short_name": "FinAnalyzer",
-  "description": "Scan a UPI QR, check your budget, then pay.",
-  "id": "/pay",
-  "start_url": "/pay",
+  "description": "See your balance, check your budget before you pay, and track where your money goes.",
+  "id": "/",
+  "start_url": "/dashboard",
   "scope": "/",
   "display": "standalone",
   "background_color": "#e3e9df",
@@ -24,12 +24,16 @@
   ],
   "shortcuts": [
     {
-      "name": "Add receipts",
+      "name": "Scan and pay",
+      "url": "/pay"
+    },
+    {
+      "name": "Add receipt",
       "url": "/upload"
     },
     {
-      "name": "Home",
-      "url": "/dashboard"
+      "name": "Stats",
+      "url": "/analytics"
     }
   ]
 }

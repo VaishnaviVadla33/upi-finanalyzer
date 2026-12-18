@@ -3,7 +3,7 @@
 
 {% block content %}
 <header class="page-head">
-    <div><h1>Groups</h1><p>See spending together. Everyone approved in a group can see all the entries its members have added.</p></div>
+    <div><h1>Groups</h1><p>Everyone approved in a group sees all entries its members add.</p></div>
     <div class="row"><button class="btn" type="button" id="join">Join with a code</button><button class="btn main" type="button" id="create">Create a group</button></div>
 </header>
 
@@ -24,8 +24,8 @@
         <div id="dates" class="form-grid" style="margin-bottom:1.25rem">
             <div class="field"><label for="quick">Show</label><select id="quick">
                 <option value="month">This month</option><option value="90" selected>Last 3 months</option><option value="year">This year</option><option value="all">Everything</option><option value="custom">Dates I choose</option></select></div>
-            <div class="field"><label for="from">From</label><input type="date" id="from"></div>
-            <div class="field"><label for="to">To</label><input type="date" id="to"></div>
+            <div class="field" data-custom hidden><label for="from">From</label><input type="date" id="from"></div>
+            <div class="field" data-custom hidden><label for="to">To</label><input type="date" id="to"></div>
         </div>
         <div id="panel" role="tabpanel"></div>
     </section>
@@ -99,6 +99,8 @@ function show() {
 
 function setDates() {
     const choice = byId('quick').value, today = new Date();
+    document.querySelectorAll('[data-custom]').forEach(field => { field.hidden = choice !== 'custom'; });
+    if (choice === 'custom') return;
     if (choice === 'custom') return;
     const start = { month: new Date(today.getFullYear(), today.getMonth(), 1), 90: new Date(today.getFullYear(), today.getMonth() - 2, 1), year: new Date(today.getFullYear(), 0, 1) }[choice];
     byId('from').value = start ? isoDay(start) : '';

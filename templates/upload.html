@@ -3,35 +3,33 @@
 
 {% block content %}
 <header class="page-head">
-    <div><h1>Add receipts</h1><p>Choose PhonePe payment screenshots. Check what was read, then save.</p></div>
+    <div><h1>Add receipt</h1><p>Choose payment screenshots, check what was read, then save.</p></div>
 </header>
 
 <div class="stack">
-    <section class="sheet" aria-label="Choose screenshots">
-        <div class="cols wide-left">
-            <div class="drop" id="drop">
-                {{ ui.icon('add') }}
-                <div><h2>Drop screenshots here</h2><p class="soft">Up to 10 at a time, 12 MB each</p></div>
-                <div class="row" style="justify-content:center">
-                    <button class="btn main" type="button" id="choose">Choose screenshots</button>
-                    <button class="btn" type="button" id="typeIn">Type it in instead</button>
-                </div>
-                {% if demo %}<button class="btn small" type="button" id="sample">Try it with a sample receipt</button>{% endif %}
-                <input type="file" id="files" accept="image/*" multiple hidden>
+    <section class="sheet add-box" aria-label="Choose screenshots">
+        <div class="drop" id="drop">
+            {{ ui.icon('add') }}
+            <div><h2>PhonePe screenshots</h2><p class="soft">Up to 10 at a time. <span class="wide-only">You can also drop them here.</span></p></div>
+            <div class="pay-buttons">
+                <button class="btn main" type="button" id="choose">Choose screenshots</button>
+                <button class="btn" type="button" id="typeIn">Type it in instead</button>
             </div>
-            <div class="form">
-                <div class="field">
-                    <label for="method">How to read them</label>
-                    <select id="method">{% for key, label in ocr_methods.items() %}<option value="{{ key }}">{{ label }}</option>{% endfor %}</select>
-                    <small id="methodHelp"></small>
-                </div>
-                <label class="check small" id="cloudConsent" hidden>
-                    <input type="checkbox" id="allowCloud" autocomplete="off">
-                    <span>Allow sending these screenshots to Google Gemini. They can include names, phone numbers and account details.</span>
-                </label>
-                <p class="small soft" id="privacy">Your screenshots are read by this app and are not saved.</p>
-            </div>
+            {% if demo %}<button class="btn small" type="button" id="sample">Try it with a sample receipt</button>{% endif %}
+            <input type="file" id="files" accept="image/*" multiple hidden>
         </div>
+        <label class="check small" id="cloudConsent" hidden>
+            <input type="checkbox" id="allowCloud" autocomplete="off">
+            <span>Allow sending these screenshots to Google Gemini. They can include names, phone numbers and account details.</span>
+        </label>
+        <p class="small soft" id="privacy">Your screenshots are read by this app and are not saved.</p>
+        <details class="more"><summary>Reading options</summary>
+            <div class="field">
+                <label for="method">How to read them</label>
+                <select id="method">{% for key, label in ocr_methods.items() %}<option value="{{ key }}">{{ label }}</option>{% endfor %}</select>
+                <small id="methodHelp"></small>
+            </div>
+        </details>
     </section>
 
     <section class="sheet" id="review" hidden aria-labelledby="reviewTitle">
@@ -154,7 +152,7 @@ function drawHints(receipt) {
     fill(holder.querySelector('[data-duplicate]'), !d ? '' : receipt.allowed ? html`<p class="message">This will be added as a separate payment.</p>`
         : html`<div class="message bad"><b>${d.certainty === 'same' ? 'You already added this payment.' : 'Is this the same payment?'}</b>
             <p>${d.in_list ? 'Higher up in this list' : 'Already saved'}: ${d.name}, ${money(d.amount)} on ${dayName(d.date)}, ${clock(d.time)}.</p>
-            ${d.certainty === 'same' ? html`<p>It has the same UTR number, and every payment gets its own, so the time does not matter.${d.in_list ? '' : ' If the saved time is wrong, correct it in All entries instead.'}</p>` : ''}
+            ${d.certainty === 'same' ? html`<p>It has the same UTR number, and every payment gets its own, so the time does not matter.${d.in_list ? '' : ' If the saved time is wrong, correct it in Entries instead.'}</p>` : ''}
             <div class="row"><button class="btn small" type="button" data-remove>Leave it out</button><button class="btn small" type="button" data-allow>Add it anyway</button></div></div>`);
 }
 

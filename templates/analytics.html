@@ -1,10 +1,10 @@
 {% extends "base.html" %}
-{% block title %}Spending - FinAnalyzer{% endblock %}
+{% block title %}Stats - FinAnalyzer{% endblock %}
 
 {% block content %}
 <header class="page-head">
-    <div><h1>Spending</h1><p id="range">Where your money goes, from the entries you added.</p></div>
-    <div class="field"><label for="period">Show</label>
+    <div><h1>Where your money goes</h1><p id="range">From the entries you added.</p></div>
+    <div class="field"><label for="period" class="visually-hidden">Show</label>
         <select id="period"><option value="month">This month</option><option value="last">Last month</option><option value="3" selected>Last 3 months</option><option value="6">Last 6 months</option><option value="12">Last 12 months</option></select></div>
 </header>
 

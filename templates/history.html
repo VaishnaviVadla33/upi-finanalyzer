@@ -1,19 +1,21 @@
 {% extends "base.html" %}
-{% block title %}All entries - FinAnalyzer{% endblock %}
+{% block title %}Entries - FinAnalyzer{% endblock %}
 
 {% block content %}
 <header class="page-head">
-    <div><h1>All entries</h1><p>Search, correct or delete any payment. Newest first.</p></div>
-    <button class="btn" type="button" id="download">{{ ui.icon('download') }} Download these</button>
+    <div><h1>Entries</h1><p>Every payment you added, newest first.</p></div>
+    <button class="btn" type="button" id="download">{{ ui.icon('download') }} Download</button>
 </header>
 
 <div class="stack">
-    <form class="sheet form-grid" id="filters" aria-label="Filter entries">
-        <div class="field"><label for="search">Name or UTR</label><input id="search" name="search" type="search" placeholder="Shop or person"></div>
+    <form class="sheet" id="filters" aria-label="Filter entries">
+        <div class="field"><label for="search" class="visually-hidden">Name or UTR</label><input id="search" name="search" type="search" placeholder="Search a name or UTR"></div>
+        <details class="more" id="moreFilters"><summary>Filter by type, category or date</summary><div class="form-grid">
         <div class="field"><label for="kind">Money in or out</label><select id="kind" name="kind"><option value="">Both</option><option value="debit">Money out</option><option value="credit">Money in</option></select></div>
         <div class="field"><label for="category">Category</label><select id="category" name="category"><option value="">All categories</option></select></div>
         <div class="field"><label for="from">From</label><input id="from" name="from" type="date"></div>
         <div class="field"><label for="to">To</label><input id="to" name="to" type="date"></div>
+        </div></details>
     </form>
 
     <section class="sheet passbook">
@@ -67,7 +69,8 @@ function edit(t) {
         <div class="field"><label for="eUtr">UTR number (optional)</label><input id="eUtr" name="utr" inputmode="numeric" maxlength="16" value="${t.utr}"></div></div>
         <label class="check" id="eRemember" hidden><input type="checkbox" name="remember" checked><span></span></label>
         <label class="check" id="eOlder" hidden><input type="checkbox" name="update_older"><span></span></label>
-        <div class="dialog-foot"><button class="btn" type="button" data-close>Cancel</button><button class="btn main">Save changes</button></div></form>`);
+        <div class="dialog-foot"><button class="btn danger" type="button" id="eDelete">Delete</button><button class="btn" type="button" data-close>Cancel</button><button class="btn main">Save changes</button></div></form>`);
+    byId('eDelete').onclick = async () => { if (await remove(t, byId('eDelete'))) dialog.close(); };
     const form = dialog.querySelector('form');
     const different = () => entries.filter(e => e.id !== t.id && payeeKey(e.name) === payeeKey(form.elements.name.value) && e.payee_type !== form.payee_type.value).length;
     form.oninput = () => {
@@ -87,20 +90,24 @@ function edit(t) {
     };
 }
 
-byId('list').addEventListener('click', async event => {
+async function remove(t, button) {
+    if (!await ask('Delete this entry?', `${t.name}, ${money(t.amount)} on ${dayName(t.date)}. This cannot be undone.`, 'Delete entry')) return false;
+    const { success } = await send(button, `/api/transaction/${encodeURIComponent(t.id)}`, 'DELETE');
+    if (success) load();
+    return success;
+}
+
+byId('list').addEventListener('click', event => {
     const button = event.target.closest('[data-edit], [data-delete]');
     if (!button) return;
     const t = entries.find(e => e.id === (button.dataset.edit || button.dataset.delete));
-    if (button.dataset.edit) return edit(t);
-    if (await ask('Delete this entry?', `${t.name}, ${money(t.amount)} on ${dayName(t.date)}. This cannot be undone.`, 'Delete entry')) {
-        const result = await send(button, `/api/transaction/${encodeURIComponent(t.id)}`, 'DELETE');
-        if (result.success) load();
-    }
+    if (button.dataset.edit) edit(t); else remove(t, button);
 });
 // Other pages can link here with a name to look for
 filters.elements.search.value = new URLSearchParams(location.search).get('search') || '';
 filters.oninput = () => { limit = PAGE; apply(); };
 filters.onsubmit = event => event.preventDefault();
+byId('moreFilters').open = matchMedia('(min-width: 62rem)').matches;
 filters.onreset = () => setTimeout(filters.oninput);
 byId('more').onclick = () => { limit += PAGE; apply(); };
 byId('download').onclick = () => downloadEntries(`finanalyzer-${isoDay(new Date())}.csv`, shown);
