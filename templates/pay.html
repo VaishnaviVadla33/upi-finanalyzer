@@ -37,6 +37,8 @@
         <div class="pay-buttons"><button class="btn main" type="button" id="payNow"></button>
             <button class="btn" type="button" id="cancel">Not now</button></div>
         <div class="small soft" id="payHelp"></div>
+        <div id="comeBack" hidden><button class="btn small" type="button" id="allowBack">{{ ui.icon('bell') }} Bring me back after paying</button>
+            <p class="small soft">A notification will ask if you paid. Press Paid on it and you are back here.</p></div>
         <details class="more" id="more"><summary id="moreTitle">Name and category</summary>
             <ul class="checks" id="moreChecks"></ul>
             <div class="form-grid">
@@ -233,7 +235,7 @@ byId('payNow').onclick = async () => {
     localStorage.setItem(PENDING, JSON.stringify({ upi_id: payee.upi_id, name, amount, payment_type: 'debit', payee_type: byId('category').value,
         date: isoDay(now), time: now.toTimeString().slice(0, 5), remember: choseCategory, after_balance: balanceAt, by_hand, at: now.getTime() }));
     showWaiting();
-    if (link) location.href = link;
+    if (link) { remind(); location.href = link; }
 };
 function pending() {
     try {
@@ -257,10 +259,45 @@ byId('useId').onclick = () => {
     if (!entry) return finish();
     localStorage.setItem(PENDING, JSON.stringify({ ...entry, by_hand: true }));
     showWaiting();
+    remind();
     location.href = phonePeScanner(DEVICE);
 };
+
+// ── Coming back from PhonePe ──
+// PhonePe cannot send people back or say if they paid, so a notification asks instead
+const canRemind = Boolean(DEVICE) && !IS_DEMO && 'serviceWorker' in navigator && 'Notification' in window;
+const worker = () => navigator.serviceWorker.getRegistration('/');
+function offerReminder() {
+    byId('comeBack').hidden = !canRemind || Notification.permission !== 'default';
+    if (canRemind && Notification.permission === 'granted') navigator.serviceWorker.register('/sw.js').catch(() => {});
+}
+byId('allowBack').onclick = async () => {
+    const answer = await Notification.requestPermission();
+    offerReminder();
+    if (answer === 'granted') toast('Done. A notification will bring you back after you pay.');
+    else if (answer === 'denied') toast('Notifications are blocked. You can allow them in the browser’s settings for this site.', true);
+};
+async function remind() {
+    const entry = pending();
+    if (!entry || !canRemind || Notification.permission !== 'granted') return;
+    try {
+        await (await navigator.serviceWorker.ready).showNotification(`Did you pay ${money(entry.amount)} to ${entry.name}?`, {
+            body: 'Press Paid once PhonePe says it went through.', tag: 'did-you-pay', silent: true, icon: '/static/img/icon-192.png',
+            data: { payment: entry.at }, actions: [{ action: 'paid', title: 'Paid' }, { action: 'unpaid', title: 'Not paid' }] });
+    } catch { /* they can still come back by themselves */ }
+}
+function answered(answer, payment) {
+    showWaiting();
+    if (pending()?.at !== payment) return;  // an old notification
+    if (answer === 'paid') byId('paid').click();
+    if (answer === 'unpaid') byId('notPaid').click();
+}
+if (canRemind) navigator.serviceWorker.addEventListener('message', event => { if (event.data?.payment) answered(event.data.answer, event.data.payment); });
+offerReminder();
+
 function finish() {
     localStorage.removeItem(PENDING);
+    if (canRemind) worker().then(w => w?.getNotifications({ tag: 'did-you-pay' })).then(old => old?.forEach(n => n.close())).catch(() => {});
     show('scan');
 }
 byId('paid').onclick = async event => {
@@ -284,7 +321,8 @@ byId('picture').onclick = () => byId('qrFile').click();
 byId('qrFile').onchange = event => { if (event.target.files[0]) readPicture(event.target.files[0]); event.target.value = ''; };
 if (byId('sample')) byId('sample').onclick = async () => readPicture(await (await fetch("{{ url_for('static', filename='img/sample-qr.png') }}")).blob());
 document.addEventListener('visibilitychange', () => { if (document.hidden) stopCamera(); });
-showWaiting();
+const opened = /^#(paid|unpaid|open)-(\d+)$/.exec(location.hash);  // from the notification, when this page was closed
+if (opened) { history.replaceState(null, '', location.pathname); answered(opened[1], Number(opened[2])); } else showWaiting();
 // Someone who already allowed the camera can start scanning straight away
 if (!pending()) navigator.permissions?.query({ name: 'camera' }).then(p => { if (p.state === 'granted' && !stream && byId('payment').hidden) startCamera(); }).catch(() => {});
 </script>

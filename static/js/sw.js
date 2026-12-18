@@ -11,5 +11,15 @@ self.addEventListener('push', event => {
 
 self.addEventListener('notificationclick', event => {
     event.notification.close();
-    event.waitUntil(self.clients.openWindow(event.notification.data.url));
+    const { url, payment } = event.notification.data;
+    event.waitUntil(payment ? backToPayment(event.action || 'open', payment) : self.clients.openWindow(url));
 });
+
+/** "Did you pay?" was answered. The page saves it, because only the page knows the payment. */
+async function backToPayment(answer, payment) {
+    const pages = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    const page = pages.find(client => new URL(client.url).pathname === '/pay');
+    if (!page) return self.clients.openWindow(`/pay#${answer}-${payment}`);
+    page.postMessage({ answer, payment });
+    await page.focus().catch(() => self.clients.openWindow('/pay'));
+}
