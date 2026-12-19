@@ -25,7 +25,7 @@ in-memory copy, so the demo never reads or writes the real database, sends email
   a total that does not reset
 - **Not spent**: when a warning makes someone press Not now, the amount is added up. Paying the same person within a day
   takes it off again
-- **Worth it?**: asks whether past payments were worth it, learns what you regret with a small logistic regression, and
+- **Worth it?**: asks whether past payments were worth it, mostly the ones it is unsure about (active learning), learns what you regret with a small logistic regression, and
   warns you before a similar payment. It scores itself only on answers it had not seen, next to a simple guess
 - **Do warnings help?**: an optional randomised test holds back half of those warnings and compares what was paid
 - **Quick check**: type an amount and see if it fits your budget, without scanning first
@@ -43,6 +43,8 @@ in-memory copy, so the demo never reads or writes the real database, sends email
 - **Entries**: search, filter, edit, delete and download as CSV
 - **Groups**: invite by code, approve members, see shared spending and an equal-split view
 - **Settings**: savings goal, daily to yearly limits, name, password, light or dark, delete all entries
+
+The exact rules behind every feature are in the [guide](docs/README.md).
 
 ## Technology Stack
 

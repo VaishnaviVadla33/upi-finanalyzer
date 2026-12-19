@@ -29,8 +29,8 @@ async function load(more = false) {
 }
 
 function drawDone(asked) {
-    fill('ask', asked ? html`<p class="soft">There is nothing more to ask about. New payments are asked about the next day.</p>`
-        : html`<p>That is all for now. New payments are asked about the next day.</p><p><button class="btn" type="button" id="moreNow">Ask me more now</button></p>`);
+    fill('ask', asked ? html`<p class="soft">Nothing more to ask. It is already sure about your other payments, or they are too new, too old or too small.</p>`
+        : html`<p>That is all for now. The more it knows you, the less it asks.</p><p><button class="btn" type="button" id="moreNow">Ask me more now</button></p>`);
     byId('ask').onclick = null;
     if (byId('moreNow')) byId('moreNow').onclick = () => load(true);
 }

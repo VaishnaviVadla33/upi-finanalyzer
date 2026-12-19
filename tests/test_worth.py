@@ -51,6 +51,31 @@ class QuestionTests(unittest.TestCase):
         self.assertEqual(self.ask(entries, today), ["5"])
         self.assertEqual(self.ask(entries, today, more=True), ["5", "4", "3"])
 
+    def same_shop(self, *given, at="2026-03-17", **new):
+        """Four or more answers about one cafe, then a new payment there."""
+        entries = [entry(i, "Cafe", i + 1) for i in range(len(given))] + [dict(entry("new", "Cafe", 17), **new)]
+        return self.ask(entries, {"worth": [{"id": str(i), "answer": a, "at": f"{at} 10:0{i}:00"} for i, a in enumerate(given)]}, more=True)
+
+    def test_stops_asking_once_it_is_sure(self):
+        self.assertEqual(self.same_shop("yes", "yes", "yes"), ["new"])
+        self.assertEqual(self.same_shop("yes", "yes", "yes", "yes"), [])
+        self.assertEqual(self.same_shop("no", "no", "no", "no", "yes"), [])
+        self.assertEqual(self.same_shop("yes", "no", "yes", "no"), ["new"])
+
+    def test_asks_again_when_something_is_different(self):
+        sure = ["yes"] * 5
+        self.assertEqual(self.same_shop(*sure, amount=900.0), ["new"])
+        self.assertEqual(self.same_shop(*sure, at="2026-02-10"), ["new"])  # over a month since the last answer
+
+    def test_one_a_day_and_the_hardest_to_guess_once_it_knows_them(self):
+        entries = [entry(i, f"Shop {i % 7}", 1 + i % 9, "13:00", 80, "Transport") for i in range(12)]
+        entries += [entry(12 + i, "Grill", 1 + i, amount=300) for i in range(8)]
+        known = {"worth": [{"id": str(i), "answer": "no" if i >= 12 and i % 2 else "yes", "at": f"2026-03-16 10:{i:02d}:00"} for i in range(20)]}
+        entries += [entry("bus", "Bus", 17, "13:00", 80, "Transport"), entry("grill", "Grill", 16, amount=300)]
+        self.assertEqual(self.ask(entries, known), ["grill"])  # older than the bus, but less certain
+        today = {"worth": known["worth"] + [{"id": "grill", "answer": "yes", "at": "2026-03-18 08:00:00"}]}
+        self.assertEqual(self.ask(entries, today), [])
+
     def test_skipping_someone_twice_stops_the_questions(self):
         entries = [entry(i, "Ravi", i + 1, category="Other") for i in range(4)]
         self.assertEqual(self.ask(entries, replies((0, "skip"), (1, "skip"))), [])

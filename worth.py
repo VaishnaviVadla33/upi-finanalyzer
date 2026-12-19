@@ -21,6 +21,9 @@ ANSWERS = ("yes", "no", "skip")
 MAX_ANSWERS, MAX_TRIALS = 1500, 500  # they share one Firestore document, which has a size limit
 MAX_LEARN = 400  # the latest answers are learned from
 ASK_A_DAY, ASK_DAYS, ASK_FROM = 3, 30, 10  # questions a day, how far back, and the smallest amount in rupees
+ASK_LATER = 1               # questions a day once there are KNOWN answers
+SURE, ODD_AMOUNT = 0.8, 2   # answers that must agree to be sure about a shop, unless it costs this many times the usual
+ASK_AGAIN = timedelta(days=30)  # habits change, so something sure is checked again after this long
 ENOUGH, KNOWN = 10, 20      # answers before the first warning, and before it stops saying "still learning"
 GROUP, RECENT = 4, 10       # answers needed about one kind of payment, and how many of the latest count
 SHARE = 0.6                 # how many of them must be regretted before it counts as a pattern
@@ -43,10 +46,16 @@ def answer(settings, entry_id, value, now=None):
 
 
 def questions(transactions, settings, bills=(), now=None, more=False):
-    """Payments to ask about, newest first and different shops first. Never today's: regret needs a night's sleep."""
+    """
+    Payments to ask about. Never today's: regret needs a night's sleep. Nothing about shops it is already sure of.
+
+    At first the newest, from different shops. After KNOWN answers fewer, starting with the one it finds hardest to guess.
+    """
     now = now or datetime.now(ledger.IST)
     given, today = {a["id"]: a for a in answers(settings)}, now.strftime("%Y-%m-%d")
-    room = ASK_A_DAY if more else ASK_A_DAY - sum(a["at"].startswith(today) for a in given.values())
+    rows = rated(transactions, settings)
+    learned = len(rows) >= KNOWN
+    room = ASK_A_DAY if more else (ASK_LATER if learned else ASK_A_DAY) - sum(a["at"].startswith(today) for a in given.values())
     first = (now - timedelta(days=ASK_DAYS)).strftime("%Y-%m-%d")
     paid = [t for t in ledger.oldest_first(transactions)[::-1] if t["payment_type"] == "debit"]
     skipped = [payee_key(t["name"]) for t in paid if given.get(t["id"], {}).get("answer") == "skip"]
@@ -55,17 +64,35 @@ def questions(transactions, settings, bills=(), now=None, more=False):
     for t in paid:
         key = payee_key(t["name"])
         if (t["id"] in given or not first <= t["date"] < today or t["amount"] < ASK_FROM or t["payee_type"] == "Utilities"
-                or key and (key in fixed or skipped.count(key) >= 2)):
+                or key and (key in fixed or skipped.count(key) >= 2) or is_sure(t, rows, now)):
             continue
         (repeats if key in seen else new).append(t)
         seen.add(key)
-    return [{k: t[k] for k in ("id", "name", "amount", "date", "time", "payee_type")} for t in (new + repeats)[:max(0, room)]]
+    if room <= 0:
+        return []
+    if learned:
+        model = RegretModel(rows)
+        new.sort(key=lambda t: abs(model.chance(t) - 0.5))
+    return [{k: t[k] for k in ("id", "name", "amount", "date", "time", "payee_type")} for t in (new + repeats)[:room]]
+
+
+def is_sure(payment, rows, now):
+    """Whether the answers about this shop (at this time of day, if there are enough) already agree."""
+    key = payee_key(payment["name"])
+    shop = [r for r in rows if key and payee_key(r["name"]) == key]
+    group = [r for r in shop if part_of_day(r["time"]) == part_of_day(payment["time"])]
+    group = (group if len(group) >= GROUP else shop)[-RECENT:]
+    if len(group) < GROUP:
+        return False
+    share = sum(r["regret"] for r in group) / len(group)
+    return (max(share, 1 - share) >= SURE and payment["amount"] <= ODD_AMOUNT * median(r["amount"] for r in group)
+            and group[-1]["answered"] >= (now - ASK_AGAIN).strftime(CLOCK))
 
 
 def rated(transactions, settings):
     """Payments answered yes or no, in the order they were answered."""
     entries = {t["id"]: t for t in transactions if t["payment_type"] == "debit"}
-    return [dict(entries[a["id"]], regret=a["answer"] == "no") for a in sorted(answers(settings), key=lambda a: a["at"])
+    return [dict(entries[a["id"]], regret=a["answer"] == "no", answered=a["at"]) for a in sorted(answers(settings), key=lambda a: a["at"])
             if a["answer"] != "skip" and entries.get(a["id"], {}).get("date")][-MAX_LEARN:]
 
 

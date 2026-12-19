@@ -69,7 +69,7 @@
     drawSavings(data, thisMonth);
     drawUnspent(data.unspent, thisMonth);
     byId('worth').hidden = !data.worth.length;
-    if (data.worth.length) askWorth('worthAsk', data.worth, given => fill('worthAsk', html`<p>${given ? 'Thanks. Your answers help it warn you before you pay.' : 'Done.'} It asks about new payments the next day.</p>`));
+    if (data.worth.length) askWorth('worthAsk', data.worth, given => fill('worthAsk', html`<p>${given ? 'Thanks. Your answers help it warn you before you pay.' : 'Done.'} The more it knows you, the less it asks.</p>`));
 
     const bill = data.plan.bills.find(b => b.late <= 10);
     fill('bill', bill ? html`<div class="next-bill"><span class="leaf" aria-hidden="true"><small>${monthName(bill.due.slice(0, 7))}</small><b>${Number(bill.due.slice(8))}</b></span>
