@@ -180,6 +180,11 @@ def build_demo(now=None):
              "date": (today - timedelta(days=days)).strftime("%Y-%m-%d")}
             for days, kind, amount in ((128, "in", 2000), (97, "in", 2500), (66, "out", 1200), (35, "in", 3000))
         ],
+        "unspent": [
+            {"id": f"demo-not-{days}", "upi_id": upi_id, "name": name, "amount": float(amount),
+             "at": (today - timedelta(days=days)).strftime("%Y-%m-%d") + " 18:20:00"}
+            for days, upi_id, name, amount in ((40, "lotusfashions@demo", "Lotus Fashions", 1499), (2, "galaxycinemas@demo", "Galaxy Cinemas", 620))
+        ],
         "spending_alerts": [
             {"id": "demo-food", "name": "Food budget", "type": "monthly", "limit": 2500.0,
              "category": "Food", "enabled": True, "created_at": today - timedelta(days=60)},

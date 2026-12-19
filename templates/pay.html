@@ -360,7 +360,16 @@ byId('paid').onclick = async event => {
     help(`${money(entry.amount)} to ${entry.name} is saved as money out.`);
 };
 byId('notPaid').onclick = () => { finish(); help('Nothing was saved.'); };
-byId('cancel').onclick = () => { clearTimeout(checkTimer); checkNumber++; show('scan'); };
+byId('cancel').onclick = async () => {
+    clearTimeout(checkTimer);
+    checkNumber++;
+    const amount = Number(byId('amount').value) || 0;
+    const left = { upi_id: payee.upi_id, mc: payee.mc, name: byId('name').value, amount, category: choseCategory ? byId('category').value : '' };
+    show('scan');
+    if (!amount) return;
+    const result = await api('/api/pay/not-now', 'POST', left);
+    if (result.counted && !byId('scan').hidden) help(`${money(amount)} not spent.${result.month > amount ? ` That is ${money(result.month)} this month.` : ''}`);
+};
 
 byId('camera').onclick = startCamera;
 byId('picture').onclick = () => byId('qrFile').click();

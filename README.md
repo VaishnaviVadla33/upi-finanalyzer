@@ -23,6 +23,8 @@ in-memory copy, so the demo never reads or writes the real database, sends email
 - **Real balance**: type what is in the account now, and later payments count on from it. Payments never added show as a gap
 - **Savings**: note money moved to savings or taken out. It is never counted as spending, fills the monthly goal, and adds up in
   a total that does not reset
+- **Not spent**: when a warning makes someone press Not now, the amount is added up. Paying the same person within a day
+  takes it off again
 - **Duplicate protection**: the 12-digit UTR is read from each receipt, and a repeated payment needs a clear yes
 - **Money map**: an interactive picture of the people and shops you pay. Coin size shows the amount, line width the number
   of payments. Drawn in SVG without a chart library

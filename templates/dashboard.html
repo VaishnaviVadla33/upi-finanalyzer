@@ -32,6 +32,7 @@
     <section class="sheet area-month"><div class="sheet-head"><h2 id="monthTitle">This month</h2><a class="btn small" href="/analytics">See charts</a></div><div id="month"></div></section>
     <section class="sheet area-bill"><div class="sheet-head"><h2>Next bill</h2><a class="btn small" href="/plan">All bills</a></div><div id="bill"></div></section>
     <section class="sheet area-limits"><div class="sheet-head"><h2>Spending limits</h2><a class="btn small" href="/settings#alerts">Change</a></div><div id="alerts"></div></section>
+    <section class="sheet area-unspent" id="unspent" hidden><div class="sheet-head"><h2>Not spent</h2><button class="btn small" type="button" id="seeUnspent">See all</button></div><div id="unspentText"></div></section>
     <section class="sheet passbook area-latest" id="latest" hidden>
         <div class="passbook-top"><h2>Latest payments</h2><a class="btn small" href="/history">See all</a></div>
         <table class="ledger" id="ledger"></table>
@@ -58,6 +59,7 @@
     drawToday(data);
     drawMonth(data, now, before);
     drawSavings(data, thisMonth);
+    drawUnspent(data.unspent, thisMonth);
 
     const bill = data.plan.bills.find(b => b.late <= 10);
     fill('bill', bill ? html`<div class="next-bill"><span class="leaf" aria-hidden="true"><small>${monthName(bill.due.slice(0, 7))}</small><b>${Number(bill.due.slice(8))}</b></span>
@@ -119,6 +121,21 @@ function drawMonth(data, now, before) {
             ${moved ? html`<div><dt>${moved > 0 ? 'Moved to savings' : 'Taken out of savings'}</dt><dd>${money(Math.abs(moved))}</dd></div>` : ''}
             ${now.in && (!real || left <= real.now) ? html`<div><dt>${left < 0 ? 'More out than in' : `Left from ${monthName(now.month)}`}</dt><dd class="${left < 0 ? 'out' : ''}">${money(Math.abs(left))}</dd></div>` : ''}
             <div><dt class="soft">Money out, all of ${monthName(before.month)}</dt><dd class="soft">${money(before.out)}</dd></div></dl>`);
+}
+
+// ── Payments they were warned about and did not make ──
+function drawUnspent(kept, thisMonth) {
+    byId('unspent').hidden = !kept.count;
+    fill('unspentText', html`<dl class="pair"><div><dt>In ${thisMonth}</dt><dd class="in">${money(kept.month)}</dd></div><div><dt>Since you started</dt><dd>${money(kept.total)}</dd></div></dl>
+        <p class="soft small">You saw a warning on Scan and pay and pressed Not now.</p>`);
+    byId('seeUnspent').onclick = () => openDialog('Payments you did not make', html`
+        <p class="soft">If you pay the same person within a day, that amount is taken off.</p>
+        <ul class="note-list">${kept.items.map(i => html`<li class="row"><span style="flex:1">${money(i.kept)} to ${i.name}<br><small class="soft">${dayName(i.at.slice(0, 10))}, ${clock(i.at.slice(11, 16))}</small></span>
+            <button class="btn small" type="button" data-remove="${i.id}" aria-label="Remove ${money(i.kept)} to ${i.name}">Remove</button></li>`)}</ul>`)
+        .addEventListener('click', async event => {
+            const button = event.target.closest('[data-remove]');
+            if (button && (await send(button, `/api/pay/not-now/${encodeURIComponent(button.dataset.remove)}`, 'DELETE')).success) location.reload();
+        });
 }
 
 // ── Savings ──

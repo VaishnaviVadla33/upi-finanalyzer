@@ -38,6 +38,7 @@ import planner
 import prepay
 import push
 import savings
+import unspent
 from receipt_methods import available_methods, extract_transaction_details
 
 load_dotenv()  # before anything below reads a setting
@@ -935,10 +936,8 @@ def find_duplicates(entries, saved):
 _pay_cache = {}
 
 
-@app.route('/api/pay/check', methods=['POST'])
-@login_required
-def check_payment():
-    """Before someone pays: budget, limits, bills, and whether they have paid this UPI ID before."""
+def scanned_payment():
+    """Return the (payee, amount) a scan page sent, or raise ValueError."""
     data = request.get_json(silent=True) or {}
     try:
         payee = {'upi_id': prepay.clean_upi_id(data.get('upi_id')), 'name': str(data.get('name') or '').strip()[:120],
@@ -947,7 +946,18 @@ def check_payment():
         if not payee['upi_id'] or not 0 <= amount < 1e9:
             raise ValueError
     except (TypeError, ValueError):
-        return jsonify({'success': False, 'message': 'Scan the QR again, or check the amount.'})
+        raise ValueError('Scan the QR again, or check the amount.')
+    return payee, amount
+
+
+@app.route('/api/pay/check', methods=['POST'])
+@login_required
+def check_payment():
+    """Before someone pays: budget, limits, bills, and whether they have paid this UPI ID before."""
+    try:
+        payee, amount = scanned_payment()
+    except ValueError as e:
+        return jsonify({'success': False, 'message': str(e)})
     if not db:
         return jsonify({'success': False, 'message': 'Database not available.'})
     try:
@@ -960,6 +970,34 @@ def check_payment():
         return jsonify({'success': True, **prepay.check(payee, amount, *_pay_cache[who][1])})
     except Exception as e:
         return problem(e, 'The budget check is not working right now. You can still pay.')
+
+
+@app.route('/api/pay/not-now', methods=['POST'])
+@app.route('/api/pay/not-now/<item_id>', methods=['DELETE'])
+@login_required
+def leave_payment(item_id=None):
+    """They were warned and did not pay, so count it as not spent. DELETE takes one off the list."""
+    if not db:
+        return jsonify({'success': False, 'message': 'Database not available.'})
+    email = session['user_email']
+    try:
+        if item_id:
+            items = [item for item in unspent.stored(load_settings(email)) if item['id'] != item_id]
+            user_settings_collection.document(email).set({'unspent': items}, merge=True)
+            return jsonify({'success': True, 'message': 'Taken off the list.'})
+        payee, amount = scanned_payment()
+        entries, settings = load_transactions(email), load_settings(email)
+        # Checked again here, so the page cannot decide what counts
+        result = prepay.check(payee, amount, entries, settings)
+        if not amount or not result['warned']:
+            return jsonify({'success': True, 'counted': False})
+        settings['unspent'] = unspent.add(settings, dict(payee, name=result['name']), amount)
+        user_settings_collection.document(email).set({'unspent': settings['unspent']}, merge=True)
+        return jsonify({'success': True, 'counted': True, 'month': unspent.summary(entries, settings)['month']})
+    except ValueError as e:
+        return jsonify({'success': False, 'message': str(e)})
+    except Exception as e:
+        return problem(e, 'Could not save that. Please try again.')
 
 
 @app.route('/api/check-entries', methods=['POST'])
@@ -1053,6 +1091,7 @@ def dashboard_data():
         settings = load_settings(session['user_email'])
         data = ledger.summarise(transactions, real=ledger.real_balance(settings), moves=ledger.savings_moves(settings))
         data['savings'] = savings.summary(settings)
+        data['unspent'] = unspent.summary(transactions, settings)
         data['plan'] = planner.make_plan(transactions, settings)
         data['savings_progress'], data['triggered_alerts'], _ = ledger.check_goals(transactions, settings)
         data['goal_on'] = bool((settings.get('savings_goal') or {}).get('enabled'))

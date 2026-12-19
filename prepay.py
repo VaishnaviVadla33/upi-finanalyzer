@@ -11,6 +11,7 @@ from receipt_ocr import categorise
 
 LEVELS = ["ok", "careful", "stop"]
 UNUSUAL_TIMES, UNUSUAL_RUPEES = 3, 50
+NO_MONEY = "Not enough money"
 
 # Merchant category codes printed inside shop QRs (ISO 18245)
 MERCHANT_CODES = {
@@ -38,8 +39,9 @@ def check(payee, amount, transactions, settings, now=None):
     now = now or datetime.now(ledger.IST)
     today, messages = now.strftime("%Y-%m-%d"), []
 
-    def say(level, text, url=None, word=None, account=False):
-        messages.append({"level": level, "text": text, "url": url, "word": word, "account": account})
+    def say(level, text, url=None, word=None, account=False, budget=True):
+        # budget: about what they can afford. Only those warnings make "Not now" count as money not spent
+        messages.append({"level": level, "text": text, "url": url, "word": word, "account": account, "budget": budget})
 
     paid = [t for t in ledger.oldest_first(transactions) if t["payment_type"] == "debit"]
     same_id = [t for t in paid if t["upi_id"] and t["upi_id"] == payee["upi_id"]]
@@ -50,7 +52,7 @@ def check(payee, amount, transactions, settings, now=None):
 
     other_ids = {t["upi_id"] for t in same_name if t["upi_id"]} - {payee["upi_id"]}
     if before and not same_id and other_ids:
-        say("careful", f"You paid {name} before with a different UPI ID. Shops do change QRs, but check that this one is theirs.")
+        say("careful", f"You paid {name} before with a different UPI ID. Shops do change QRs, but check that this one is theirs.", budget=False)
     if amount and before:
         usual = median(t["amount"] for t in before[-10:])
         count = f"{len(before)} time{'' if len(before) == 1 else 's'}"
@@ -60,15 +62,17 @@ def check(payee, amount, transactions, settings, now=None):
             say("ok", f"You have paid here {count}, usually {rupees(usual)}.")
         again = next((t for t in reversed(before) if t["date"] == today and abs(t["amount"] - amount) < 0.005), None)
         if again:
-            say("careful", f"You already saved {rupees(amount)} to {again['name']} today at {again['time']}.")
+            say("careful", f"You already saved {rupees(amount)} to {again['name']} today at {again['time']}.", budget=False)
     if amount:
         check_budget(say, dict(payee, name=name or "This payment", category=category), amount, transactions, settings, now)
     if not before:  # last, because a budget warning says more about this payment
-        say("careful", "You have no earlier payment to this UPI ID here. Check the name in PhonePe before you enter your PIN.")
+        say("careful", "You have no earlier payment to this UPI ID here. Check the name in PhonePe before you enter your PIN.", budget=False)
 
     in_account = ledger.account(transactions, ledger.real_balance(settings), ledger.savings_moves(settings))
     messages.sort(key=lambda m: -LEVELS.index(m["level"]))
     return {"name": name, "category": category, "level": messages[0]["level"] if messages else "ok", "messages": messages,
+            # Money that was never there was not saved by saying no
+            "warned": any(m["budget"] and m["level"] != "ok" for m in messages) and not any(m["word"] == NO_MONEY for m in messages),
             "in_account": ledger.available(transactions, settings),
             "balance_at": in_account["at"] if in_account else ""}
 
@@ -94,7 +98,7 @@ def check_budget(say, payee, amount, transactions, settings, now):
 
     left = ledger.account(after, real, ledger.savings_moves(settings))
     if left and left["now"] < 0:
-        say("stop", f"You have about {rupees(max(0, left['now'] + amount))} in your account, so PhonePe cannot pay this. If you have more, update your balance.", word="Not enough money")
+        say("stop", f"You have about {rupees(max(0, left['now'] + amount))} in your account, so PhonePe cannot pay this. If you have more, update your balance.", word=NO_MONEY)
     elif left:
         say("careful" if left["now"] < amount else "ok", f"About {rupees(left['now'])} left in your account after this.", "/dashboard", account=True)
 
@@ -102,7 +106,7 @@ def check_budget(say, payee, amount, transactions, settings, now):
         most = ledger.available(transactions, settings)
         if most is not None and amount > most:
             say("stop", f"{f'Your entries add up to {rupees(most)}' if most > 0 else 'Your entries show no money left'}, so you cannot pay {rupees(amount)}. "
-                        "If your account has more, set your real balance.", word="Not enough money")
+                        "If your account has more, set your real balance.", word=NO_MONEY)
 
     limits = [limit for limit in ledger.limits_in_use(after, settings, now) if limit["category"] in ("all", payee["category"])]
     for limit in limits:
@@ -118,7 +122,7 @@ def check_budget(say, payee, amount, transactions, settings, now):
     safe, next_safe = plan["safe"], then["safe"]
     if not safe["ready"]:
         if not limits and not left:
-            say("careful", "No budget is set, so this cannot be checked. Add the money you have for this month to get warnings.", "/plan")
+            say("careful", "No budget is set, so this cannot be checked. Add the money you have for this month to get warnings.", "/plan", budget=False)
         return
     usual = safe["source"] == "usual"
     put_away = max(0, ledger.moved(ledger.savings_moves(settings), now.strftime("%Y-%m")))
