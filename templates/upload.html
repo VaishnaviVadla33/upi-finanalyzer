@@ -43,7 +43,7 @@
         <div class="passbook-top"><h2>Saved entries</h2><span class="stamp">SAVED</span></div>
         <table class="ledger" id="printedLedger"></table>
         <p class="balance-after" id="balanceAfter" hidden></p>
-        <div class="passbook-foot"><button class="btn small" type="button" id="fixBalance" hidden>Update balance</button><a class="btn small" href="/dashboard">Go to Home</a></div>
+        <div class="passbook-foot"><button class="btn small" type="button" id="fixBalance" hidden>Update balance</button><a class="btn small" href="/history">Fix an entry</a><a class="btn small" href="/dashboard">Go to Home</a></div>
     </section>
 </div>
 {% endblock %}
@@ -145,6 +145,7 @@ async function checkEntries() {
         receipt.duplicate = duplicate;
         drawHints(receipt);
     });
+    saveShared();
 }
 // Updates only the hints, so a box being typed in keeps its place
 function drawHints(receipt) {
@@ -164,7 +165,8 @@ function drawHints(receipt) {
 
 // ── The payment checked on Scan and pay ──
 // Its receipt finishes it, so nobody also has to press Paid there
-const PENDING = `pendingPayment:${ME}`, CHECKED_FOR = 3 * 3600e3;
+const PENDING = `pendingPayment:${ME}`, CHECKED_FOR = 3 * 3600e3, NEEDED = ['name', 'amount', 'date', 'time'];
+let shared = false;
 function checkedPayment(data) {
     try {
         const entry = JSON.parse(localStorage.getItem(PENDING)), paidAt = new Date(`${data.date}T${data.time}`).getTime();
@@ -176,6 +178,14 @@ function checkedPayment(data) {
 function finishChecked() {
     localStorage.removeItem(PENDING);
     navigator.serviceWorker?.getRegistration('/').then(w => w?.getNotifications({ tag: 'did-you-pay' })).then(old => old?.forEach(n => n.close())).catch(() => {});
+}
+
+/** A shared receipt of a payment they already checked saves itself, but only when every field was read and nothing is in doubt. */
+function saveShared() {
+    const [receipt] = receipts, done = receipt && NEEDED.every(name => receipt.data[name]);
+    if (!shared || receipts.length !== 1 || !receipt.finishes || !done || receipt.message || receipt.duplicate) return;
+    shared = false;
+    byId('save').click();
 }
 
 // ── Checking ──
@@ -314,6 +324,7 @@ async function takeShared() {
         }
         await caches.delete('shared-receipts');
     }
+    shared = files.length === 1;
     if (files.length) addFiles(files);
     else if (asked.startsWith('#share')) toast('That receipt did not arrive. Share it as a picture, or choose the screenshot here.', true);
 }

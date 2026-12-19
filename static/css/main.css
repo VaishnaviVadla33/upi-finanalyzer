@@ -527,3 +527,4 @@ input.pay-amount:not([type=checkbox]) { font-family: var(--print); font-size: 2r
 .savings-months .amount { text-align: right; font-variant-numeric: tabular-nums; }
 .savings-months tfoot td { font-weight: 700; border-top: 2px solid var(--ink); border-bottom: 0; }
 .savings-total { margin: 1rem 0 1.4rem; font-size: 1.15rem; }
+.passbook-foot { gap: .6rem; }
