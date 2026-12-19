@@ -445,6 +445,11 @@ dialog::backdrop { background: rgb(13 19 48 / .6); }
 .next-bill p { flex: 1; min-width: 0; overflow-wrap: anywhere; line-height: 1.35; }
 .next-bill > .num { font-size: 1.2rem; }
 .leaf { border-radius: .5rem; overflow: hidden; }
+.install { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .9rem 1rem; align-items: center; }
+.install img { border-radius: .8rem; }
+.install h2 { font-size: 1.1rem; }
+.install .pay-buttons { grid-column: 1 / -1; }
+@media (min-width: 62rem) { .install { display: none; } }  /* the side menu has the button */
 .add-box { display: grid; gap: 1rem; max-width: 46rem; }
 .drop .pay-buttons { width: 100%; max-width: 30rem; }
 #filters { display: grid; gap: .9rem; }

@@ -6,7 +6,7 @@ import re
 import hmac
 import hashlib
 import secrets
-from datetime import datetime
+from datetime import datetime, timedelta
 import os
 import threading
 import time
@@ -50,6 +50,7 @@ app.secret_key = os.getenv('SECRET_KEY') or secrets.token_hex(32)
 app.config['SESSION_COOKIE_SECURE'] = bool(os.getenv('RENDER'))  # the live site is HTTPS only
 app.config['MAX_CONTENT_LENGTH'] = 12 * 1024 * 1024  # one screenshot per request
 app.config['SESSION_COOKIE_SAMESITE'] = 'Lax'
+app.config['PERMANENT_SESSION_LIFETIME'] = timedelta(days=30)  # counted from the last visit
 
 # ── Firebase ──────────────────────────────────────────────────────────────────
 try:
@@ -468,6 +469,11 @@ def upload_page():
                            user_name=session.get('user_name'),
                            active_page='upload')
 
+@app.route('/upload/shared', methods=['POST'])
+def shared_receipts():
+    """Receipts shared from PhonePe are taken by sw.js before they get here, so this is only reached when it is not running."""
+    return redirect(url_for('upload_page') + '#share-failed', 303)
+
 @app.route('/upload-bulk')
 def upload_bulk_page():
     return redirect(url_for('upload_page'))
@@ -626,6 +632,7 @@ def login():
 
         forget_attempts('login', email)
         display_name          = user_data.get('name') or email.split('@')[0].title()
+        session.permanent     = True  # an installed app closes often, and a session that ends with it asks for the password each time
         session['user_email'] = email
         session['user_name']  = display_name
 
@@ -691,6 +698,7 @@ def register():
         except Exception as e:
             return jsonify({'success': False, 'message': 'Registration failed. Please try again.'})
 
+        session.permanent     = True
         session['user_email'] = email
         session['user_name']  = name
 

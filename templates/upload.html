@@ -272,6 +272,22 @@ const drop = byId('drop');
 drop.ondragover = event => { event.preventDefault(); drop.classList.add('over'); };
 drop.ondragleave = () => drop.classList.remove('over');
 drop.ondrop = event => { event.preventDefault(); drop.classList.remove('over'); addFiles(event.dataTransfer.files); };
+// ── Receipts shared from PhonePe (sw.js leaves them here) ──
+async function takeShared() {
+    const asked = location.hash, files = [];
+    if (asked.startsWith('#share')) history.replaceState(null, '', location.pathname);
+    if ('caches' in window && await caches.has('shared-receipts')) {
+        const cache = await caches.open('shared-receipts');
+        for (const key of await cache.keys()) {
+            const kept = await cache.match(key), type = kept.headers.get('Content-Type');
+            if (Date.now() - kept.headers.get('X-Shared-At') < 10 * 60e3) files.push(new File([await kept.blob()], 'shared', { type }));
+        }
+        await caches.delete('shared-receipts');
+    }
+    if (files.length) addFiles(files);
+    else if (asked.startsWith('#share')) toast('That receipt did not arrive. Share it as a picture, or choose the screenshot here.', true);
+}
+takeShared();
 window.addEventListener('beforeunload', event => { if (receipts.length) event.preventDefault(); });
 </script>
 {% endblock %}

@@ -294,6 +294,27 @@ async function openAlerts() {
     if (result.unread && (await api('/api/notifications/read', 'POST')).success) showUnread(0);
 }
 
+// ── Installing it like an app ───────────────────────────────────────────────
+const isInstalled = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const isApple = /iPhone|iPad|iPod/i.test(navigator.userAgent);
+let installer = null;  // Chrome and Edge hand this over when they are ready to install
+function showInstall() {
+    const can = !isInstalled && Boolean(installer || isApple);
+    document.querySelectorAll('[data-install]').forEach(item => { item.hidden = !can; });
+    if (byId('installCard')) byId('installCard').hidden = !can || localStorage.getItem('installCard') === 'no';
+}
+addEventListener('beforeinstallprompt', event => { event.preventDefault(); installer = event; showInstall(); });
+addEventListener('appinstalled', () => { installer = null; showInstall(); toast('Installed. Open FinAnalyzer from your home screen.'); });
+document.addEventListener('click', async event => {
+    if (event.target.closest('[data-no-install]')) { localStorage.setItem('installCard', 'no'); return showInstall(); }
+    if (!event.target.closest('[data-install]')) return;
+    event.preventDefault();
+    if (!installer) return openDialog('Install on iPhone', html`<ol class="steps"><li>In Safari, press the Share button at the bottom.</li><li>Choose Add to Home Screen, then Add.</li></ol>`);
+    installer.prompt();
+    if ((await installer.userChoice).outcome === 'accepted') installer = null;
+    showInstall();
+});
+
 const canPush = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 const thisDevice = async () => canPush ? (await (await navigator.serviceWorker.getRegistration('/'))?.pushManager.getSubscription()) || null : null;
 
@@ -323,10 +344,13 @@ async function turnOffDevice() {
 
 if (byId('toasts') && typeof ME !== 'undefined' && ME) {
     countAlerts();
+    showInstall();
+    navigator.serviceWorker?.register('/sw.js').catch(() => {});
     document.addEventListener('click', async event => {
         if (event.target.closest('[data-alerts]')) return openAlerts();
         // Whoever signs in next on this device must not get this person's notifications
         const leave = event.target.closest('a[href="/logout"]');
+        if (leave && 'caches' in window) caches.delete('shared-receipts').catch(() => {});
         if (leave && canPush) {
             event.preventDefault();
             await Promise.race([turnOffDevice().catch(() => {}), new Promise(done => setTimeout(done, 3000))]);

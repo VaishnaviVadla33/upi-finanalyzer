@@ -23,6 +23,12 @@
         </ol>
     </section>
 
+    <section class="sheet install" id="installCard" hidden aria-labelledby="installTitle">
+        <img src="{{ url_for('static', filename='img/icon-192.png') }}" alt="" width="52" height="52">
+        <div><h2 id="installTitle">Keep FinAnalyzer on your phone</h2><p class="soft small">It opens full screen from your home screen, like any other app.</p></div>
+        <div class="pay-buttons"><button class="btn main" type="button" data-install>Install</button><button class="btn" type="button" data-no-install>Not now</button></div>
+    </section>
+
     <nav class="shortcuts" aria-label="Shortcuts">
         <a href="/plan">{{ ui.icon('plan') }}Bills</a><a href="/settings#alerts">{{ ui.icon('bell') }}Limits</a>
         <a href="/map">{{ ui.icon('map') }}People</a><a href="/analytics">{{ ui.icon('chart') }}Charts</a>
