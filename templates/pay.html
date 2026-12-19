@@ -3,11 +3,10 @@
 
 {% block content %}
 <header class="page-head">
-    <div><h1>Scan and pay</h1><p id="intro">Type the amount, see if it fits, then scan once in PhonePe.</p></div>
+    <div><h1>Scan and pay</h1></div>
 </header>
 
 <div class="pay">
-    <p id="scanHelp" role="status" hidden></p>
     <section class="sheet form" id="waiting" hidden aria-labelledby="waitingTitle">
         <div><h2 id="waitingTitle">Did the payment go through?</h2><p class="soft" id="waitingFor"></p></div>
         <div class="pay-buttons"><button class="btn main" type="button" id="paid">Paid</button>
@@ -18,6 +17,25 @@
             <div id="declined" hidden><p class="soft">Did PhonePe decline it? No money was taken. It should accept the same QR from inside the app.</p>
                 <p><button class="btn small" type="button" id="useId">Pay inside PhonePe</button></p></div>
         </details>
+    </section>
+
+    <nav class="place-tabs" id="ways" aria-label="Two ways to pay">
+        <button type="button" data-way="here">Scan here</button>
+        <button type="button" data-way="phonepe">Scan in PhonePe</button>
+    </nav>
+    <p class="soft" id="intro"></p>
+    <p id="scanHelp" role="status" hidden></p>
+    <section class="sheet form" id="scan" hidden aria-label="Scan here">
+        <div class="viewfinder" id="viewfinder" hidden><video id="video" playsinline muted></video><i></i></div>
+        <div class="pay-buttons">
+            <button class="btn main" type="button" id="camera">{{ ui.icon('scan') }} Open camera</button>
+            <button class="btn" type="button" id="picture">Use a QR photo</button>
+            {% if demo %}<button class="btn" type="button" id="sample">Try a sample QR</button>{% endif %}
+        </div>
+        <input type="file" id="qrFile" accept="image/*" hidden>
+        <details class="more"><summary>What happens next?</summary>
+            <ol class="numbered"><li>You see the name. Type the amount and read the message.</li><li>A shop’s QR opens PhonePe with the amount filled in.</li><li>For a person’s QR, a picture of it is saved. In PhonePe’s scanner, press the gallery button and choose the newest picture.</li><li>Come back and press Paid.</li></ol>
+            <p class="small soft">The camera picture stays on this device. You enter your UPI PIN only in PhonePe, never here.</p></details>
     </section>
 
     <section class="sheet form" id="payment" hidden aria-label="Payment details">
@@ -38,19 +56,6 @@
         </details>
     </section>
 
-    <section class="sheet form" id="scan" aria-labelledby="scanTitle">
-        <div><h2 id="scanTitle">Want to check who it is first?</h2>
-            <p class="soft">Scan here to see the name and what you paid them before. Then choose the saved picture in PhonePe.</p></div>
-        <div class="viewfinder" id="viewfinder" hidden><video id="video" playsinline muted></video><i></i></div>
-        <div class="pay-buttons">
-            <button class="btn" type="button" id="camera">{{ ui.icon('scan') }} Scan with camera</button>
-            <button class="btn" type="button" id="picture">Use a QR photo</button>
-            {% if demo %}<button class="btn" type="button" id="sample">Try a sample QR</button>{% endif %}
-        </div>
-        <input type="file" id="qrFile" accept="image/*" hidden>
-        <p class="small soft">The camera picture stays on this device. You enter your UPI PIN only in PhonePe, never here.</p>
-    </section>
-
     <section class="sheet form" id="comeBack" hidden aria-label="Coming back after paying">
         <p id="backHelp">After you pay, a notification can ask if it went through. Press Paid on it and you are back here.</p>
         <p><button class="btn small" type="button" id="allowBack">{{ ui.icon('bell') }} Turn on notifications</button></p>
@@ -69,7 +74,7 @@ let payee = null, choseCategory = false, typedName = false, checkNumber = 0, che
 let checked = null, inAccount = null, balanceAt = '';  // the amount last checked, and what the account holds (null when not known)
 
 // ── Reading the QR ──
-let detector, stream;
+let detector, stream, cameraTurn = 0;
 const loadScript = src => new Promise((done, failed) => document.head.append(Object.assign(document.createElement('script'), { src, onload: done, onerror: failed })));
 async function getReader() {
     if (detector) return detector;
@@ -96,19 +101,23 @@ function help(text, bad = false) {
 }
 
 async function startCamera() {
-    if (stream) return stopCamera();
+    if (!byId('viewfinder').hidden) return stopCamera();
     if (!navigator.mediaDevices?.getUserMedia) return help('This browser cannot use the camera here. It needs a secure (https) address. Use a QR photo instead.', true);
+    const turn = ++cameraTurn;
     help('Starting the camera…');
+    byId('viewfinder').hidden = false;
+    byId('camera').lastChild.textContent = ' Stop camera';
+    byId('camera').classList.remove('main');
     try {
         const read = await getReader();
-        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1280 } } });
+        if (turn !== cameraTurn) return;
+        const opened = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1280 } } });
+        if (turn !== cameraTurn) return opened.getTracks().forEach(track => track.stop());  // they left while it was starting
+        stream = opened;
         const video = byId('video'), canvas = document.createElement('canvas'), mine = stream;
         video.srcObject = stream;
-        byId('viewfinder').hidden = false;
-        byId('payment').hidden = true;
-        byId('camera').lastChild.textContent = ' Stop camera';
         await video.play();
-        help('Point the camera at the QR code.');
+        help('');
         while (stream === mine) {
             if (video.videoWidth) {
                 copyTo(canvas, video, video.videoWidth, video.videoHeight, 800);
@@ -118,17 +127,19 @@ async function startCamera() {
             await new Promise(next => setTimeout(next, 150));
         }
     } catch (error) {
+        if (turn !== cameraTurn) return;
         stopCamera();
-        help({ NotAllowedError: 'Camera access is blocked. Allow it in your browser’s site settings, or choose a QR picture.',
+        help({ NotAllowedError: 'Camera access is blocked. Allow it in your browser’s site settings, or use a QR photo.',
             NotFoundError: 'No camera was found. Use a QR photo instead.' }[error.name] || 'The camera could not start. Use a QR photo instead.', true);
     }
 }
 function stopCamera() {
+    cameraTurn++;
     stream?.getTracks().forEach(track => track.stop());
     stream = null;
     byId('viewfinder').hidden = true;
-    byId('camera').lastChild.textContent = ' Scan with camera';
-    if (!byId('scan').hidden) byId('payment').hidden = false;
+    byId('camera').lastChild.textContent = ' Open camera';
+    byId('camera').classList.add('main');
     help('');
 }
 async function readPicture(file) {
@@ -153,14 +164,25 @@ function found(text) {
 }
 
 // ── Before paying ──
-/** "start" is the amount box, with scanning here first as the other choice. */
+// Two ways: scan here first, or type the amount and scan only in PhonePe
+const INTRO = { here: 'Point at the QR to see the name and check your budget. Then pay in PhonePe.', phonepe: DEVICE === 'iphone' ? 'Type the amount and scan only in PhonePe.' : 'Type the amount, scan only in PhonePe, then share the receipt here.' };
+let way = 'here';
+function chooseWay(chosen) {
+    stopCamera();
+    way = chosen;
+    show('start');
+    if (way === 'here') startCamera(); else byId('amount').focus();
+}
+byId('ways').onclick = event => { const tab = event.target.closest('[data-way]'); if (tab && tab.dataset.way !== way) chooseWay(tab.dataset.way); };
 function show(section) {
-    const start = section === 'start';
-    if (start) prepare({ quick: true, upi_id: '', name: '', mc: '', amount: 0, shop: false });  // the only scan is in PhonePe
+    const start = section === 'start', here = start && way === 'here';
+    if (start && !here) prepare({ quick: true, upi_id: '', name: '', mc: '', amount: 0, shop: false });  // the only scan is in PhonePe
     byId('waiting').hidden = section !== 'waiting';
-    byId('scan').hidden = !start;
-    byId('payment').hidden = section === 'waiting';
-    byId('intro').hidden = !start;
+    byId('scan').hidden = !here;
+    byId('payment').hidden = section === 'waiting' || here;
+    byId('ways').hidden = byId('intro').hidden = !start;
+    byId('intro').textContent = INTRO[way];
+    document.querySelectorAll('[data-way]').forEach(tab => { if (tab.dataset.way === way) tab.setAttribute('aria-current', 'true'); else tab.removeAttribute('aria-current'); });
     offerReminder();
     window.scrollTo(0, 0);
 }
@@ -199,7 +221,7 @@ function prepare(result) {
 }
 function setButtons(level) {
     const stop = level === 'stop', tooMuch = notEnough();
-    byId('payNow').textContent = tooMuch ? (balanceAt ? 'Update my balance' : 'Set my real balance') : !DEVICE && !IS_DEMO ? (stop ? 'Pay on my phone anyway' : 'I’ll pay on my phone') : !payee.shop && !IS_DEMO ? (payee.quick ? 'Scan in PhonePe' : 'Open PhonePe’s scanner') : stop ? 'Pay anyway with PhonePe' : 'Pay with PhonePe';
+    byId('payNow').textContent = tooMuch ? (balanceAt ? 'Update my balance' : 'Set my real balance') : !DEVICE && !IS_DEMO ? (stop ? 'Pay on my phone anyway' : 'I’ll pay on my phone') : !payee.shop && !IS_DEMO ? 'Open PhonePe’s scanner' : stop ? 'Pay anyway with PhonePe' : 'Pay with PhonePe';
     byId('payNow').classList.toggle('main', !stop || tooMuch);
     byId('cancel').classList.toggle('main', stop && !tooMuch);
 }
@@ -338,7 +360,7 @@ const worker = () => navigator.serviceWorker.getRegistration('/');
 function offerReminder() {
     if (!canRemind) return;
     const state = Notification.permission, wanted = localStorage.getItem(REMINDER) === 'blocked';
-    byId('comeBack').hidden = state === 'granted' || !byId('scan').hidden;
+    byId('comeBack').hidden = state === 'granted' || !byId('ways').hidden;
     fill('backHelp', state === 'denied' && wanted ? BLOCKED : BACK_HELP);
     if (state === 'granted' && wanted) {
         localStorage.removeItem(REMINDER);
@@ -420,16 +442,25 @@ byId('cancel').onclick = async () => {
     show('start');
     if (!amount) return;
     const result = await api('/api/pay/not-now', 'POST', left);
-    if (result.counted && !byId('scan').hidden) help(`${money(amount)} not spent.${result.month > amount ? ` That is ${money(result.month)} this month.` : ''}`);
+    if (result.counted && !byId('ways').hidden) help(`${money(amount)} not spent.${result.month > amount ? ` That is ${money(result.month)} this month.` : ''}`);
 };
 
 byId('camera').onclick = startCamera;
 byId('picture').onclick = () => byId('qrFile').click();
 byId('qrFile').onchange = event => { if (event.target.files[0]) readPicture(event.target.files[0]); event.target.value = ''; };
 if (byId('sample')) byId('sample').onclick = async () => readPicture(await (await fetch("{{ url_for('static', filename='img/sample-qr.png') }}")).blob());
-document.addEventListener('visibilitychange', () => { if (document.hidden) stopCamera(); else offerReminder(); });  // they may have just changed the phone's settings
+let scanning = false;
+document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { scanning = !byId('viewfinder').hidden; return stopCamera(); }
+    offerReminder();  // they may have just changed the phone's settings
+    if (scanning && !byId('scan').hidden) startCamera();
+});
 const opened = /^#(paid|unpaid|open)-(\d+)$/.exec(location.hash);  // from the notification, when this page was closed
+const asked = new URLSearchParams(location.search).has('check');
+if (asked) way = 'phonepe';
 if (opened) { history.replaceState(null, '', location.pathname); answered(opened[1], Number(opened[2])); } else showWaiting();
-if (new URLSearchParams(location.search).has('check') && !pending()) byId('amount').focus();
+// The Scan button means scan. The demo waits for a tap, so a visitor is not asked for their camera at once
+if (!byId('scan').hidden && !IS_DEMO && !opened) startCamera();
+else if (asked && !pending()) byId('amount').focus();
 </script>
 {% endblock %}

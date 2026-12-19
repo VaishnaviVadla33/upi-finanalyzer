@@ -2,13 +2,13 @@
 {% set places = [
     ('home', '/dashboard', 'home', 'Home', 'Balance, savings, bills', ['dashboard']),
     ('stats', '/analytics', 'chart', 'Stats', 'Charts, people, plan', ['analytics', 'worth', 'map', 'plan']),
-    ('scan', '/pay', 'scan', 'Scan', 'Pay or add a receipt', ['pay', 'upload']),
-    ('entries', '/history', 'list', 'Entries', 'Search, fix or download', ['history']),
+    ('scan', '/pay', 'scan', 'Scan', 'Check, then pay', ['pay']),
+    ('entries', '/history', 'list', 'Entries', 'Add, search or fix', ['history', 'upload']),
     ('groups', '/group', 'people', 'Groups', 'Family, flatmates, trips', ['group']),
 ] %}
 {% set place_tabs = {
     'stats': [('analytics', '/analytics', 'Spending'), ('worth', '/worth', 'Worth it?'), ('map', '/map', 'People'), ('plan', '/plan', 'Bills')],
-    'scan': [('pay', '/pay', 'Scan and pay'), ('upload', '/upload', 'Add receipt')],
+    'entries': [('history', '/history', 'All entries'), ('upload', '/upload', 'Add receipt')],
 } %}<!DOCTYPE html>
 <html lang="en">
 <head>

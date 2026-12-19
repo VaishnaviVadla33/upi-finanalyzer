@@ -399,9 +399,9 @@ dialog::backdrop { background: rgb(13 19 48 / .6); }
 /* ── Places and their tabs ──────────────────────────────────────────────── */
 .place-tabs { display: flex; gap: .25rem; width: fit-content; max-width: 100%; padding: .3rem; margin-bottom: 1.25rem; background: color-mix(in srgb, var(--cover) 12%, var(--desk)); border-radius: .85rem; overflow-x: auto; }
 :root[data-theme="dark"] .place-tabs { background: var(--cover); }
-.place-tabs a { padding: .5rem 1.1rem; border-radius: .6rem; color: var(--ink); text-decoration: none; font-weight: 600; white-space: nowrap; text-align: center; }
-.place-tabs a:hover { background: color-mix(in srgb, var(--paper) 55%, transparent); }
-.place-tabs [aria-current] { background: var(--paper); box-shadow: 0 1px 3px rgb(0 0 0 / .18); }
+.place-tabs a, .place-tabs button { border: 0; background: none; font: inherit; cursor: pointer; padding: .5rem 1.1rem; border-radius: .6rem; color: var(--ink); text-decoration: none; font-weight: 600; white-space: nowrap; text-align: center; }
+.place-tabs a:hover, .place-tabs button:hover { background: color-mix(in srgb, var(--paper) 55%, transparent); }
+.place-tabs [aria-current], .place-tabs [aria-current]:hover { background: var(--paper); box-shadow: 0 1px 3px rgb(0 0 0 / .18); }
 :root[data-theme="dark"] .place-tabs [aria-current] { background: var(--foil); color: #17214f; }
 .cover-foot [aria-current] { background: rgb(255 255 255 / .14); }
 .jump { display: flex; gap: .5rem; overflow-x: auto; padding-bottom: .6rem; margin-bottom: 1rem; scrollbar-width: thin; }
@@ -487,7 +487,7 @@ dialog::backdrop { background: rgb(13 19 48 / .6); }
 }
 @media (max-width: 40rem) {
   .place-tabs { width: 100%; }
-  .place-tabs a { flex: 1; padding-inline: .5rem; }
+  .place-tabs a, .place-tabs button { flex: 1; padding-inline: .5rem; }
   .hero { padding: 1.1rem 1.1rem 1.2rem; }
   .demo-note { flex-wrap: nowrap; font-size: .93rem; line-height: 1.3; }
   .demo-note .btn { flex: none; }
@@ -528,3 +528,4 @@ input.pay-amount:not([type=checkbox]) { font-family: var(--print); font-size: 2r
 .savings-months tfoot td { font-weight: 700; border-top: 2px solid var(--ink); border-bottom: 0; }
 .savings-total { margin: 1rem 0 1.4rem; font-size: 1.15rem; }
 .passbook-foot { gap: .6rem; }
+.pay .place-tabs { margin-bottom: 0; }
