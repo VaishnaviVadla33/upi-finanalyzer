@@ -106,7 +106,7 @@ async function readNext() {
     const receipt = receipts.find(r => r.state === 'waiting');
     if (!receipt) return checkEntries();
     reading = true;
-    Object.assign(receipt, { state: 'reading', chose: false, duplicate: null, allowed: false });
+    Object.assign(receipt, { state: 'reading', finishes: null, chose: false, duplicate: null, allowed: false });
     draw(receipt);
     const form = new FormData();
     form.append('file', receipt.file);
@@ -117,6 +117,9 @@ async function readNext() {
     if (result.success) {
         receipt.data = result.data;
         const missing = [['name', 'name'], ['amount', 'amount'], ['date', 'date'], ['time', 'time']].filter(([key]) => !result.data[key]).map(([, label]) => label);
+        const before = checkedPayment(receipt.data);
+        receipt.finishes = before?.amount;
+        if (before && receipt.data.payee_type === 'Other') receipt.data.payee_type = before.payee_type;
         receipt.message = [missing.length ? `Could not read the ${missing.join(', ')}. Please fill it in.` : '', result.data.note || ''].filter(Boolean).join(' ');
     } else {
         receipt.message = result.message || 'Could not read this one. Please type the details in.';
@@ -159,6 +162,22 @@ function drawHints(receipt) {
             <div class="row"><button class="btn small" type="button" data-remove>Leave it out</button><button class="btn small" type="button" data-allow>Add it anyway</button></div></div>`);
 }
 
+// ── The payment checked on Scan and pay ──
+// Its receipt finishes it, so nobody also has to press Paid there
+const PENDING = `pendingPayment:${ME}`, CHECKED_FOR = 3 * 3600e3;
+function checkedPayment(data) {
+    try {
+        const entry = JSON.parse(localStorage.getItem(PENDING)), paidAt = new Date(`${data.date}T${data.time}`).getTime();
+        // Receipts have no seconds, and a phone's clock can be a little off
+        return entry && data.payment_type === 'debit' && !data.status && Math.abs(entry.amount - Number(data.amount)) < 0.005
+            && paidAt >= entry.at - 2 * 60e3 && paidAt <= entry.at + CHECKED_FOR ? entry : null;
+    } catch { return null; }
+}
+function finishChecked() {
+    localStorage.removeItem(PENDING);
+    navigator.serviceWorker?.getRegistration('/').then(w => w?.getNotifications({ tag: 'did-you-pay' })).then(old => old?.forEach(n => n.close())).catch(() => {});
+}
+
 // ── Checking ──
 const holderFor = receipt => document.querySelector(`[data-receipt="${receipt.id}"]`);
 function draw(receipt, holder = holderFor(receipt)) {
@@ -173,6 +192,7 @@ function draw(receipt, holder = holderFor(receipt)) {
         ${!ready ? html`<div class="form" style="align-content:center"><p>${receipt.state === 'reading' ? 'Reading this receipt…' : 'Waiting for its turn'}</p>${receipt.state === 'reading' ? html`<div class="reading"></div>` : ''}</div>`
         : html`<div class="form">
             <div data-duplicate></div>
+            ${receipt.finishes ? html`<p class="message">This is the ${money(receipt.finishes)} payment you checked. Save it to finish.</p>` : ''}
             ${receipt.message ? html`<p class="message bad">${receipt.message}</p>` : ''}
             <div class="form-grid">
                 <div class="field"><label for="${id('payment_type')}">Money in or out</label><select id="${id('payment_type')}" name="payment_type" ${bad('payment_type')}>
@@ -252,6 +272,7 @@ byId('save').onclick = async event => {
     (result.duplicates || []).forEach(d => { receipts[d.index].duplicate = d; drawHints(receipts[d.index]); });
     if (result.duplicates) holderFor(receipts[result.duplicates[0].index]).scrollIntoView({ block: 'center' });
     if (!result.success) return;
+    if (entries.some(checkedPayment)) finishChecked();
     clearAll();
     byId('printed').hidden = false;
     fill('printedLedger', html`${ledgerHead()}<tbody class="printing">${entries.map((t, i) => ledgerRow({ ...t, amount: Number(t.amount) }, '', i))}</tbody>`);

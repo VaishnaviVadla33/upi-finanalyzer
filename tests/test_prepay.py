@@ -178,6 +178,20 @@ class QrTests(unittest.TestCase):
         for text in ("", "https://example.com", "upi://mandate?pa=a@bank", "upi://pay?pn=NoId", "upi://pay?pa=a@bank&cu=USD", "000201999"):
             self.assertIn("error", self.parse(text), text)
 
+    def test_the_saved_picture_is_the_same_qr(self):
+        """Draw QRs of growing length and read them back with the reader the page uses."""
+        read = """[40, 90, 160, 300, 600].map(length => {
+            const text = ('upi://pay?pa=asha@ybl&pn=Asha%20Rao&sign=' + 'aB3xYz9Q'.repeat(90)).slice(0, length), grid = makeQr(text);
+            const size = (grid.length + 8) * 4, pixels = new Uint8ClampedArray(size * size * 4).fill(255);
+            for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+                if (grid[Math.floor(y / 4) - 4]?.[Math.floor(x / 4) - 4]) pixels.fill(0, (y * size + x) * 4, (y * size + x) * 4 + 3);
+            }
+            return jsQR(pixels, size, size)?.data === text;
+        })"""
+        libraries = "{ makeQr } = require('./static/js/qr.js'), jsQR = require('./static/js/vendor/jsQR.js')"
+        self.assertEqual(self.run_js(f"(() => {{ const {libraries}; return {read}; }})()"), [True] * 5)
+        self.assertIsNone(self.run_js("require('./static/js/qr.js').makeQr('a'.repeat(700))"))
+
     def test_amount_is_added_and_the_rest_is_kept(self):
         link = self.run_js("u.phonePeLink(u.parseQr('upi://pay?pa=a@bank&pn=A&am=&sign=XyZ%3D'), 240.5, 'android')")
         self.assertEqual(link, "intent://pay?pa=a@bank&pn=A&sign=XyZ%3D&cu=INR&am=240.50#Intent;scheme=upi;package=com.phonepe.app;end")

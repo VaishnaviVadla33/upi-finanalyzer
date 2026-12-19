@@ -321,6 +321,7 @@ dialog::backdrop { background: rgb(13 19 48 / .6); }
 .steps { display: grid; gap: 1.5rem 2.5rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); counter-reset: step; }
 .steps li { counter-increment: step; border-top: 2px solid var(--ink); padding-top: .8rem; }
 .steps .btn { margin-top: .6rem; }
+.numbered { list-style: decimal; padding-left: 1.4rem; margin-bottom: .6rem; }
 .public-top .btn { white-space: nowrap; }
 .steps li::before { content: counter(step); font-family: var(--print); font-size: 2rem; font-weight: 600; line-height: 1.2; color: var(--action); }
 .public-foot { border-top: 1px solid var(--rule-strong); padding: 1.5rem 0 3rem; color: var(--ink-soft); }

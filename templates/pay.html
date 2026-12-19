@@ -11,7 +11,7 @@
         <div><h2 id="waitingTitle">Did the payment go through?</h2><p class="soft" id="waitingFor"></p></div>
         <div class="pay-buttons"><button class="btn main" type="button" id="paid">Paid</button>
             <button class="btn" type="button" id="notPaid">Not paid</button></div>
-        <p class="small soft">Look for “Payment successful” in PhonePe. Nothing is saved until you press Paid.</p>
+        <p class="small soft" id="waitingHelp"></p>
         <details class="more" id="again"><summary>Have not paid yet?</summary>
             <div id="byHand" hidden></div>
             <div id="declined" hidden><p class="soft">Did PhonePe decline it? No money was taken. It should accept the same QR from inside the app.</p>
@@ -29,6 +29,7 @@
             {% if demo %}<button class="btn" type="button" id="sample">Try a sample QR</button>{% endif %}
         </div>
         <input type="file" id="qrFile" accept="image/*" hidden>
+        <p class="small soft"><b>Want to scan only once?</b> Press Just check an amount, then scan in PhonePe.</p>
         <p class="small soft">The camera picture stays on this device. You enter your UPI PIN only in PhonePe, never here.</p>
     </section>
 
@@ -59,6 +60,7 @@
 
 {% block scripts %}
 <script src="{{ url_for('static', filename='js/upi.js') }}"></script>
+<script src="{{ url_for('static', filename='js/qr.js') }}"></script>
 <script>
 const DEVICE = /Android/i.test(navigator.userAgent) ? 'android' : /iPhone|iPad|iPod/i.test(navigator.userAgent) ? 'iphone' : null;
 const PENDING = `pendingPayment:${ME}`;  // phones may close this page while PhonePe is open
@@ -175,8 +177,9 @@ function showPayment(result) {
     fill('checks', '');
     fill('payHelp', IS_DEMO ? 'The demo does not open PhonePe, so no money moves.'
         : !DEVICE ? html`<p>PhonePe opens only on a phone. Here, pay by scanning the same QR in PhonePe on your phone.</p>`
-        : payee.quick ? html`<p>Then scan the shop’s QR in PhonePe and type the same amount.</p>`
+        : payee.quick ? html`<p>Then scan the QR in PhonePe, only once, and type the same amount.</p>`
         : html`<p>${payee.shop ? 'PhonePe opens with the amount filled in. Check the name and amount there, then enter your PIN.'
+            : DEVICE === 'android' ? `No second scan: this QR is saved as a picture. In PhonePe’s scanner, press the gallery button, choose the newest picture and type the amount. Above ${money(PICTURE_LIMIT)}, scan it there instead.`
             : 'This is a personal QR, so PhonePe needs you to scan it there and type the amount.'}</p>`);
     fill('moreChecks', '');
     byId('moreTitle').textContent = payee.quick ? 'Add a name' : 'Name and category';
@@ -232,6 +235,25 @@ async function copyId(upiId) {
 }
 
 // ── Paying ──
+// UPI apps must refuse links that pay a person. PhonePe's scanner accepts a picture of the same QR, so nobody scans twice
+const PICTURE_LIMIT = 2000;  // UPI apps may refuse larger payments from a saved picture
+const asPicture = entry => DEVICE === 'android' && !IS_DEMO && Boolean(entry.query) && entry.amount <= PICTURE_LIMIT;
+function savePicture(entry) {
+    const picture = qrPicture(`upi://pay?${entry.query}`, `${money(entry.amount)} to ${entry.name}`);
+    if (!picture) return false;
+    // A new name each time, or Chrome stops to ask about downloading the same file again
+    const file = `Pay ${entry.name.replace(/[^\p{L}\p{N} ]/gu, '').trim().slice(0, 30) || 'QR'} ${new Date().toTimeString().slice(0, 8).replaceAll(':', '-')}.png`;
+    const link = Object.assign(document.createElement('a'), { href: picture.toDataURL('image/png'), download: file });
+    document.body.append(link);
+    link.click();
+    link.remove();
+    return true;
+}
+/** Opens PhonePe's scanner, after saving the picture to choose there. */
+function openScanner(entry) {
+    const wait = asPicture(entry) && savePicture(entry) ? 700 : 0;  // leaving at once would stop the save
+    setTimeout(() => { location.href = phonePeScanner(DEVICE); }, wait);
+}
 byId('payNow').onclick = async () => {
     // Someone can press this before the last amount they typed was checked
     if (byId('amount').value !== checked) { clearTimeout(checkTimer); await check(); }
@@ -249,11 +271,13 @@ byId('payNow').onclick = async () => {
 };
 function goPay(amount, name) {
     const now = new Date(), by_hand = Boolean(DEVICE && !IS_DEMO && !payee.shop);
-    const link = IS_DEMO ? null : by_hand ? phonePeScanner(DEVICE) : phonePeLink(payee, amount, DEVICE);
-    localStorage.setItem(PENDING, JSON.stringify({ quick: payee.quick, upi_id: payee.upi_id, name, amount, payment_type: 'debit', payee_type: byId('category').value,
+    const link = IS_DEMO || by_hand ? null : phonePeLink(payee, amount, DEVICE);
+    localStorage.setItem(PENDING, JSON.stringify({ quick: payee.quick, query: payee.query, upi_id: payee.upi_id, name, amount, payment_type: 'debit', payee_type: byId('category').value,
         date: isoDay(now), time: now.toTimeString().slice(0, 5), remember: choseCategory, after_balance: balanceAt, by_hand, at: now.getTime() }));
     showWaiting();
-    if (link) { remind(); location.href = link; }
+    if (link || by_hand) remind();
+    if (by_hand) openScanner(pending());
+    else if (link) location.href = link;
 }
 function pending() {
     try {
@@ -266,21 +290,30 @@ function showWaiting() {
     const entry = pending();
     if (!entry) return show('scan');
     byId('waitingFor').textContent = `${money(entry.amount)} ${whatFor(entry)}, ${dayName(entry.date)}, ${clock(entry.time)}`;
+    fill('waitingHelp', entry.quick && !entry.name && DEVICE === 'android' ? html`<b>To fill in the name by itself:</b> on PhonePe’s receipt press Share and choose FinAnalyzer. Or press Paid to save only the amount.`
+        : html`Look for “Payment successful” in PhonePe. Nothing is saved until you press Paid.`);
     byId('byHand').hidden = !entry.by_hand;
     byId('declined').hidden = entry.by_hand || !DEVICE || IS_DEMO;
     byId('again').hidden = byId('byHand').hidden && byId('declined').hidden;
-    if (entry.by_hand) fill('byHand', html`<p>In PhonePe’s scanner, scan ${entry.quick ? 'the shop’s' : 'the same'} QR, type <b>${money(entry.amount)}</b> and pay.</p>
-        <p class="pay-buttons"><a class="btn small" href="${phonePeScanner(DEVICE) || '#'}">Open PhonePe’s scanner</a>${entry.quick ? '' : html`<button class="btn small" type="button" data-copy>Copy UPI ID</button>`}</p>`);
+    if (entry.by_hand) fill('byHand', html`${asPicture(entry) ? html`<ol class="numbered"><li>Open PhonePe’s scanner.</li><li>Press its gallery button.</li><li>Choose the newest picture.</li><li>Type <b>${money(entry.amount)}</b> and pay.</li></ol>
+            <p class="small soft">Or scan the QR there again. The picture is in your Downloads. You can delete it after paying.</p>`
+        : html`<p>In PhonePe’s scanner, scan ${entry.quick ? 'the' : 'the same'} QR, type <b>${money(entry.amount)}</b> and pay.</p>`}
+        <p class="pay-buttons"><button class="btn small" type="button" data-scanner>Open PhonePe’s scanner</button>${entry.quick ? '' : html`<button class="btn small" type="button" data-copy>Copy UPI ID</button>`}</p>`);
     show('waiting');
 }
-byId('byHand').onclick = event => { if (event.target.closest('[data-copy]')) copyId(pending()?.upi_id || ''); };
+byId('byHand').onclick = event => {
+    const entry = pending();
+    if (!entry) return finish();
+    if (event.target.closest('[data-copy]')) copyId(entry.upi_id || '');
+    if (event.target.closest('[data-scanner]')) { remind(); openScanner(entry); }  // saves it again, so it is the newest picture
+};
 byId('useId').onclick = () => {
     const entry = pending();
     if (!entry) return finish();
     localStorage.setItem(PENDING, JSON.stringify({ ...entry, by_hand: true }));
     showWaiting();
     remind();
-    location.href = phonePeScanner(DEVICE);
+    openScanner(pending());
 };
 
 // ── Coming back from PhonePe ──
@@ -337,7 +370,7 @@ async function remind() {
     if (!entry || !canRemind || Notification.permission !== 'granted') return;
     try {
         await (await navigator.serviceWorker.ready).showNotification(`Did you pay ${money(entry.amount)} ${whatFor(entry)}`.trim() + '?', {
-            body: 'Press Paid once PhonePe says it went through.', tag: 'did-you-pay', silent: true, icon: '/static/img/icon-192.png',
+            body: entry.by_hand && asPicture(entry) ? `In PhonePe’s scanner, press gallery and choose the newest picture. Type ${money(entry.amount)}. Then press Paid here.` : 'Press Paid once PhonePe says it went through.', tag: 'did-you-pay', silent: true, icon: '/static/img/icon-192.png',
             data: { payment: entry.at }, actions: [{ action: 'paid', title: 'Paid' }, { action: 'unpaid', title: 'Not paid' }] });
     } catch { /* they can still come back by themselves */ }
 }
@@ -356,7 +389,7 @@ function finish() {
     show('scan');
 }
 byId('paid').onclick = async event => {
-    const { at, by_hand, quick, ...entry } = pending() || {};
+    const { at, by_hand, quick, query, ...entry } = pending() || {};
     if (!at) return finish();
     let result = await send(event.target, '/api/save-transaction', 'POST', entry);
     if (result.duplicates) {
