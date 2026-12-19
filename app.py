@@ -903,7 +903,17 @@ def save_entries(rows):
     if remembered and not remember_categories(email, remembered):
         message += ' The category could not be remembered.'
     message += already_counted(email, adding)
-    return jsonify({'success': True, 'saved_count': saved, 'message': message, 'alerts': check_alerts(email, before + adding)})
+    return jsonify({'success': True, 'saved_count': saved, 'message': message, 'account': account_after(email, before + adding),
+                    'alerts': check_alerts(email, before + adding)})
+
+
+def account_after(email, entries):
+    """The real balance once these are saved, to show next to them. None if it was never set."""
+    try:
+        settings = load_settings(email)
+        return ledger.account(entries, ledger.real_balance(settings), ledger.savings_moves(settings))
+    except Exception:
+        return None  # the entries are saved; only this extra line is missing
 
 
 def already_counted(email, entries):

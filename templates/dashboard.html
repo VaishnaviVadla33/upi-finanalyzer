@@ -102,6 +102,8 @@ function drawBalance(data, now) {
     fill('balanceNote', html`${short ? html`<p class="hero-alert"><b>This balance is out of date.</b> Your payments since then are ${money(-real.now)} more than you had, so some money came in that is not here. Press Update.</p>` : ''}
         <details><summary>How this is counted</summary>
             <p>You set ${money(real.amount)} on ${dayName(day)}, ${clock(time)}. ${changes.length ? `Since then: ${changes.join(', ')}.` : 'Payments after that change it.'} Older payments are already included.</p>
+            ${real.change_count ? html`<ul class="changes">${real.changes.map(c => html`<li><span>${c.name}<small>${dayName(c.date)}${c.time ? `, ${clock(c.time)}` : ''}</small></span><b>${c.amount > 0 ? '+' : '-'}${money(Math.abs(c.amount))}</b></li>`)}</ul>
+                <p>${real.change_count > real.changes.length ? `And ${real.change_count - real.changes.length} smaller. ` : ''}Not what your bank shows? Some payments were not added here. Press Update and type the real amount.</p>` : ''}
             ${!short && Math.abs(real.missing) >= 1 ? html`<p>${money(Math.abs(real.missing))} ${real.missing > 0 ? 'left' : 'came into'} your account before then without an entry. You can add those receipts, or leave it: the balance stays right.</p>` : ''}</details>`);
 }
 

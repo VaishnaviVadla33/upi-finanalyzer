@@ -41,6 +41,19 @@ class AccountTests(unittest.TestCase):
         same = dict(paid("Chai", 40, "2026-12-17"), time="09:00")
         self.assertEqual(ledger.account(ENTRIES + [same], REAL)["now"], 200)
 
+    def test_the_payments_behind_the_balance_are_listed_newest_first(self):
+        later = [paid("Amma", 500, "2026-12-18", kind="credit"), paid("Chai", 40, "2026-12-19")]
+        moves = ledger.savings_moves({"savings_moves": [{"kind": "in", "amount": 100, "date": "2026-12-20", "time": "10:00"}]})
+        result = ledger.account(ENTRIES + later, REAL, moves)
+        self.assertEqual([(c["name"], c["amount"]) for c in result["changes"]], [("Moved to savings", -100), ("Chai", -40), ("Amma", 500)])
+        self.assertEqual(REAL["amount"] + sum(c["amount"] for c in result["changes"]), result["now"])
+
+    def test_a_long_list_is_cut_but_counted(self):
+        rows = [paid("Amma", 500, "2026-12-18", kind="credit"), *(paid(f"Shop {n}", 1, f"2026-12-{19 + n}") for n in range(9))]
+        result = ledger.account(rows, REAL)
+        self.assertEqual((len(result["changes"]), result["change_count"], result["now"]), (6, 10, 691))
+        self.assertEqual(result["changes"][-1]["name"], "Amma")  # the big one stays, although nine are newer
+
     def test_broken_settings_are_ignored(self):
         for settings in ({}, {"real_balance": None}, {"real_balance": {"amount": "200"}}, {"real_balance": {"amount": 5}}):
             self.assertIsNone(ledger.real_balance(settings))

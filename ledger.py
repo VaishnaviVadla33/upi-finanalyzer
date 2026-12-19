@@ -97,10 +97,16 @@ def account(transactions, real, moves=()):
     spent = sum(t["amount"] for t in since if t["payment_type"] == "debit")
     saved = moved([move for move in moves if moment(move) > real["at"]])
     before = sum(signed(t) for t in [*transactions, *moves] if moment(t) <= real["at"])
+    changes = [*since, *(move for move in moves if moment(move) > real["at"])]
+    largest = sorted(changes, key=lambda t: t["amount"], reverse=True)[:6]  # small new payments must not hide a big one
     return {"amount": real["amount"], "at": real["at"], "now": round(real["amount"] + added - spent - saved, 2), "saved": saved,
             "added": round(added, 2), "spent": round(spent, 2),
             # Above zero: money left the account that is not in the entries. Adding an old receipt makes it smaller.
-            "missing": round(before - real["amount"], 2)}
+            "missing": round(before - real["amount"], 2),
+            # What made the balance change most, newest first, so a surprising total can be checked
+            "change_count": len(changes),
+            "changes": [{"name": t.get("name") or ("Moved to savings" if t["kind"] == "in" else "Taken out of savings"),
+                         "amount": signed(t), "date": t["date"], "time": t["time"]} for t in oldest_first(largest)[::-1]]}
 
 
 def available(transactions, settings):

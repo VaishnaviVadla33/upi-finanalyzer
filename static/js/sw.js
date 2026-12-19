@@ -13,7 +13,7 @@ self.addEventListener('fetch', event => {
 /** PhonePe's Share button sent receipts here. They wait on this device only, and the page deletes them when it opens them. */
 async function takeShared(request) {
     try {
-        const files = (await request.formData()).getAll('receipts').filter(file => file.type?.startsWith('image/'));
+        const files = (await request.formData()).getAll('receipts').filter(file => file.size && file.type.startsWith('image/'));
         await caches.delete(SHARED);
         if (!files.length) return Response.redirect('/upload#share-failed', 303);
         const cache = await caches.open(SHARED);

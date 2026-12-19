@@ -34,6 +34,16 @@ class InstallTests(unittest.TestCase):
         self.assertEqual(response.status_code, 303)
         self.assertTrue(response.headers["Location"].endswith("/upload#share-failed"))
 
+    def test_saving_a_receipt_says_the_new_balance(self):
+        self.client.get("/demo")
+        self.client.put("/api/user-settings/real-balance", json={"amount": 10})
+        at = self.client.get("/api/dashboard-data").get_json()["data"]["account"]["at"]
+        row = {"payment_type": "credit", "name": "Asha", "amount": 500, "date": at[:10], "time": at[11:16], "payee_type": "Other",
+               "after_balance": at}
+        result = self.client.post("/api/save-transactions-bulk", json={"transactions": [row]}).get_json()
+        self.assertTrue(result["success"], result["message"])
+        self.assertEqual(result["account"]["now"], 510)
+
     def test_signing_in_lasts_but_the_demo_does_not(self):
         app_module.real_db = demo_store.MemoryStore()
         app_module.real_db.collection("users").document("me@example.com").set({
