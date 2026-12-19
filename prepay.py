@@ -31,17 +31,18 @@ def clean_upi_id(value):
     return upi_id
 
 
-def check(payee, amount, transactions, settings, now=None):
+def check(payee, amount, transactions, settings, now=None, regret=None):
     """
-    payee: {"upi_id", "name", "mc", "category"}; amount may be 0 while it is still being typed.
+    payee: {"upi_id", "name", "mc", "category"}; amount may be 0 while it is still being typed. Without a scan, upi_id is "".
+    regret(name, category) returns a sentence about payments like this one that they regretted, or None.
     Returns the name and category to fill in, the most serious level, and messages with the most serious first.
     """
     now = now or datetime.now(ledger.IST)
     today, messages = now.strftime("%Y-%m-%d"), []
 
-    def say(level, text, url=None, word=None, account=False, budget=True):
+    def say(level, text, url=None, word=None, account=False, budget=True, personal=False):
         # budget: about what they can afford. Only those warnings make "Not now" count as money not spent
-        messages.append({"level": level, "text": text, "url": url, "word": word, "account": account, "budget": budget})
+        messages.append({"level": level, "text": text, "url": url, "word": word, "account": account, "budget": budget, "personal": personal})
 
     paid = [t for t in ledger.oldest_first(transactions) if t["payment_type"] == "debit"]
     same_id = [t for t in paid if t["upi_id"] and t["upi_id"] == payee["upi_id"]]
@@ -65,7 +66,10 @@ def check(payee, amount, transactions, settings, now=None):
             say("careful", f"You already saved {rupees(amount)} to {again['name']} today at {again['time']}.", budget=False)
     if amount:
         check_budget(say, dict(payee, name=name or "This payment", category=category), amount, transactions, settings, now)
-    if not before:  # last, because a budget warning says more about this payment
+    feeling = regret(name, category) if amount and regret else None
+    if feeling:  # after the budget: the page always shows this line, but only the first of the others
+        say("careful", feeling, "/worth", word="Think again", personal=True)
+    if not before and payee["upi_id"]:  # last, because a budget warning says more about this payment
         say("careful", "You have no earlier payment to this UPI ID here. Check the name in PhonePe before you enter your PIN.", budget=False)
 
     in_account = ledger.account(transactions, ledger.real_balance(settings), ledger.savings_moves(settings))

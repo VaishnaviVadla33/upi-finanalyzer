@@ -1,13 +1,13 @@
 {% import '_parts.html' as ui %}{# Five places. A page that belongs to a place shows that place's tabs on top. #}
 {% set places = [
     ('home', '/dashboard', 'home', 'Home', 'Balance, savings, bills', ['dashboard']),
-    ('stats', '/analytics', 'chart', 'Stats', 'Charts, people, plan', ['analytics', 'map', 'plan']),
+    ('stats', '/analytics', 'chart', 'Stats', 'Charts, people, plan', ['analytics', 'worth', 'map', 'plan']),
     ('scan', '/pay', 'scan', 'Scan', 'Pay or add a receipt', ['pay', 'upload']),
     ('entries', '/history', 'list', 'Entries', 'Search, fix or download', ['history']),
     ('groups', '/group', 'people', 'Groups', 'Family, flatmates, trips', ['group']),
 ] %}
 {% set place_tabs = {
-    'stats': [('analytics', '/analytics', 'Spending'), ('map', '/map', 'People'), ('plan', '/plan', 'Bills and plan')],
+    'stats': [('analytics', '/analytics', 'Spending'), ('worth', '/worth', 'Worth it?'), ('map', '/map', 'People'), ('plan', '/plan', 'Bills')],
     'scan': [('pay', '/pay', 'Scan and pay'), ('upload', '/upload', 'Add receipt')],
 } %}<!DOCTYPE html>
 <html lang="en">

@@ -47,6 +47,17 @@
       ]
     },
     {
+      "name": "Check an amount",
+      "url": "/pay?check",
+      "icons": [
+        {
+          "src": "/static/img/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
       "name": "Add receipt",
       "url": "/upload",
       "icons": [

@@ -136,6 +136,23 @@ MONTHLY = [
 FRIENDS = [("ravi@demo.example", "Ravi Nair"), ("sara@demo.example", "Sara Khan")]
 
 
+def demo_answers(store, today):
+    """Asha mostly regrets evening food from one place. A finished test: warned payments often did not happen."""
+    rng, rows = random.Random(11), store.collection("debit_transactions").get()
+    paid = sorted(((d.to_dict()["date"], d.id, d.to_dict()) for d in rows if d.to_dict()["submitted_by"] == DEMO_EMAIL), key=lambda p: p[0])
+    everyday = {name for name, *_ in EVERYDAY}
+    asked = [p for p in paid if p[2]["name"] in everyday and today - timedelta(days=100) < p[0] < today - timedelta(days=4)][-70:]
+    worth = [{"id": doc_id, "at": (when + timedelta(days=1)).strftime("%Y-%m-%d %H:%M:%S"),
+              "answer": "no" if rng.random() < (0.85 if row["name"] == "Meena Tiffin Centre" and when.hour >= 17 else 0.08) else "yes"}
+             for when, doc_id, row in asked]
+    evening = [p for p in paid if p[2]["name"] == "Meena Tiffin Centre" and p[0].hour >= 17][:17]
+    trials = [{"id": f"demo-paid-{i}", "upi_id": "", "name": row["name"], "category": "", "amount": row["amount"],
+               "at": (when - timedelta(minutes=2)).strftime("%Y-%m-%d %H:%M:%S"), "shown": i % 4 == 0} for i, (when, _, row) in enumerate(evening)]
+    trials += [{"id": f"demo-left-{i}", "upi_id": "", "name": "Night Bites", "category": "", "amount": 150.0,
+                "at": (today - timedelta(days=5 + 3 * i, hours=-20)).strftime("%Y-%m-%d %H:%M:%S"), "shown": i % 5 != 0} for i in range(11)]
+    return worth, trials
+
+
 def build_demo(now=None):
     now = now or datetime.now(IST)
     store, rng = MemoryStore(), random.Random(7)  # fixed seed: the same demo every time
@@ -170,6 +187,7 @@ def build_demo(now=None):
     for cycle in range(6):
         add(DEMO_EMAIL, "debit", "Airwave Prepaid", "Utilities", 299, today - timedelta(days=4 + 28 * cycle) + timedelta(hours=18))
 
+    worth, trials = demo_answers(store, today)
     store.collection("users").document(DEMO_EMAIL).set({"name": DEMO_NAME, "email": DEMO_EMAIL})
     store.collection("user_settings").document(DEMO_EMAIL).set({
         "category_rules": [{"key": "kiranmedicals", "name": "Kiran Medicals", "category": "Other"},
@@ -185,6 +203,7 @@ def build_demo(now=None):
              "at": (today - timedelta(days=days)).strftime("%Y-%m-%d") + " 18:20:00"}
             for days, upi_id, name, amount in ((40, "lotusfashions@demo", "Lotus Fashions", 1499), (2, "galaxycinemas@demo", "Galaxy Cinemas", 620))
         ],
+        "worth": worth, "worth_trials": trials, "worth_test": True,
         "spending_alerts": [
             {"id": "demo-food", "name": "Food budget", "type": "monthly", "limit": 2500.0,
              "category": "Food", "enabled": True, "created_at": today - timedelta(days=60)},

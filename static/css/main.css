@@ -458,6 +458,17 @@ dialog::backdrop { background: rgb(13 19 48 / .6); }
 .add-box { display: grid; gap: 1rem; max-width: 46rem; }
 .drop .pay-buttons { width: 100%; max-width: 30rem; }
 #filters { display: grid; gap: .9rem; }
+/* Worth it? */
+.worth-page { display: grid; gap: var(--gap); }
+.worth-page > * { min-width: 0; }
+.worth-ask { display: grid; gap: .9rem; max-width: 34rem; }
+.worth-what { overflow-wrap: anywhere; line-height: 1.45; }
+.worth-what .num { font-size: 1.5rem; }
+.btn.main.regret { background: var(--paper); color: var(--out-text); border-color: var(--out-text); }
+.btn.main.regret:hover { background: var(--paper-shade); }
+.sides small { display: block; line-height: 1.35; }
+#learned, #test, #known { display: grid; gap: .8rem; }
+@media (min-width: 70rem) { .worth-page { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; } .home > #worth { grid-column: 1 / -1; } }
 /* Only one of the two amount cells is filled */
 .home .ledger td:empty { display: none; }
 :is(#scan, #payment) .btn.main { flex-basis: 100%; min-height: 3.4rem; }

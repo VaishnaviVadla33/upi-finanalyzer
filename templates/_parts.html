@@ -64,7 +64,8 @@
 {% macro features(public=false) %}
 <div class="guide-list">
     {% for name, url, title, text in [
-        ('scan', '/pay', 'Scan before you pay', 'Scan a shop’s QR and see if it fits your budget. Pay in PhonePe, then press Paid to save it.'),
+        ('scan', '/pay', 'Scan before you pay', 'Scan a shop’s QR, or just type an amount, and see if it fits your budget. Pay in PhonePe, then press Paid to save it.'),
+        ('person', '/worth', 'Learn what you regret', 'Say if past payments were worth it. It finds your pattern and warns you before you pay again.'),
         ('tick', '/dashboard#unspent', 'See what you did not spend', 'When a warning makes you press Not now, that amount is added up for you.'),
         ('add', '/upload', 'Add receipts', 'Choose PhonePe payment screenshots. The amount, name, date and time are read for you to check.'),
         ('tick', '/upload', 'Never count a payment twice', 'You are warned when a receipt looks already added.'),

@@ -25,6 +25,7 @@
         <div class="pay-buttons">
             <button class="btn main" type="button" id="camera">{{ ui.icon('scan') }} Scan with camera</button>
             <button class="btn" type="button" id="picture">Use a QR photo</button>
+            <button class="btn" type="button" id="justAmount">Just check an amount</button>
             {% if demo %}<button class="btn" type="button" id="sample">Try a sample QR</button>{% endif %}
         </div>
         <input type="file" id="qrFile" accept="image/*" hidden>
@@ -35,6 +36,7 @@
         <div><h2 id="payTo"></h2><p class="soft" id="payId"></p></div>
         <div class="field"><label for="amount">Amount (₹)</label>
             <input class="pay-amount" id="amount" type="number" min="1" step="0.01" inputmode="decimal" placeholder="0"><small id="fixed" hidden>The shop set this amount.</small></div>
+        <div class="field" id="quickCategory" hidden><label for="category">What is it for?</label></div>
         <ul class="checks" id="checks" aria-live="polite"></ul>
         <div class="pay-buttons"><button class="btn main" type="button" id="payNow"></button>
             <button class="btn" type="button" id="cancel">Not now</button></div>
@@ -43,7 +45,7 @@
             <ul class="checks" id="moreChecks"></ul>
             <div class="form-grid">
                 <div class="field"><label for="name">Shop or person</label><input id="name" maxlength="120" placeholder="Type a name"></div>
-                <div class="field"><label for="category">Category</label><select id="category">{% for name in categories %}<option value="{{ name }}">{{ {'Food': 'Food and groceries', 'Utilities': 'Bills and recharges'}.get(name, name) }}</option>{% endfor %}</select></div>
+                <div class="field" id="scanCategory"><label for="category">Category</label><select id="category">{% for name in categories %}<option value="{{ name }}">{{ {'Food': 'Food and groceries', 'Utilities': 'Bills and recharges'}.get(name, name) }}</option>{% endfor %}</select></div>
             </div>
         </details>
     </section>
@@ -147,6 +149,8 @@ function found(text) {
 }
 
 // ── Before paying ──
+/** No scan here: type the amount, then scan once, in PhonePe. */
+const quickCheck = () => { stopCamera(); showPayment({ quick: true, upi_id: '', name: '', mc: '', amount: 0, shop: false }); };
 function show(section) {
     ['waiting', 'scan', 'payment'].forEach(name => { byId(name).hidden = name !== section; });
     byId('intro').hidden = section !== 'scan';
@@ -156,6 +160,9 @@ function show(section) {
 function showPayment(result) {
     payee = result;
     choseCategory = typedName = false;
+    byId(payee.quick ? 'quickCategory' : 'scanCategory').append(byId('category'));
+    byId('quickCategory').hidden = !payee.quick;
+    byId('scanCategory').hidden = Boolean(payee.quick);
     byId('payId').textContent = payee.upi_id;
     byId('amount').value = payee.amount || '';
     byId('amount').readOnly = Boolean(payee.amount);
@@ -164,15 +171,16 @@ function showPayment(result) {
     byId('name').removeAttribute('aria-invalid');
     byId('amount').removeAttribute('aria-invalid');
     byId('category').value = 'Other';
-    byId('payTo').textContent = payee.name || 'New shop';
+    byId('payTo').textContent = payee.quick ? 'Check an amount' : payee.name || 'New shop';
     fill('checks', '');
     fill('payHelp', IS_DEMO ? 'The demo does not open PhonePe, so no money moves.'
         : !DEVICE ? html`<p>PhonePe opens only on a phone. Here, pay by scanning the same QR in PhonePe on your phone.</p>`
+        : payee.quick ? html`<p>Then scan the shop’s QR in PhonePe and type the same amount.</p>`
         : html`<p>${payee.shop ? 'PhonePe opens with the amount filled in. Check the name and amount there, then enter your PIN.'
             : 'This is a personal QR, so PhonePe needs you to scan it there and type the amount.'}</p>`);
     fill('moreChecks', '');
-    byId('moreTitle').textContent = 'Name and category';
-    byId('more').open = !payee.name;
+    byId('moreTitle').textContent = payee.quick ? 'Add a name' : 'Name and category';
+    byId('more').open = !payee.name && !payee.quick;
     setButtons('ok');
     show('payment');
     check();
@@ -187,7 +195,7 @@ function setButtons(level) {
 const notEnough = () => inAccount !== null && Number(byId('amount').value) > inAccount;
 async function check() {
     const number = ++checkNumber;
-    const result = await api('/api/pay/check', 'POST', { upi_id: payee.upi_id, mc: payee.mc, name: byId('name').value,
+    const result = await api('/api/pay/check', 'POST', { quick: payee.quick, upi_id: payee.upi_id, mc: payee.mc, name: byId('name').value,
         amount: Number(byId('amount').value) || 0, category: choseCategory ? byId('category').value : '' });
     if (number !== checkNumber) return;  // a newer amount is already being checked
     checked = byId('amount').value;
@@ -195,16 +203,16 @@ async function check() {
     balanceAt = result.balance_at || '';
     if (!result.success) return fill('checks', html`<li class="careful">${icon('bell')}<div>${result.message}</div></li>`);
     if (!typedName && !byId('name').value && result.name) byId('name').value = result.name;
-    if (byId('name').value) byId('payTo').textContent = byId('name').value;
+    if (byId('name').value && !payee.quick) byId('payTo').textContent = byId('name').value;
     if (!choseCategory) byId('category').value = result.category;
     if (!result.messages.length || !Number(checked)) return fill('checks', html`<li>${icon('tick')}<div>Type the amount to see if it fits your budget.</div></li>`);
     // One line decides, with what is left in the account. Everything else waits under the buttons
-    const [first, ...others] = result.messages, left = others.find(m => m.account), rest = others.filter(m => m !== left);
+    const [first, ...others] = result.messages, left = others.find(m => m.account), mine = others.find(m => m.personal), rest = others.filter(m => m !== left && m !== mine);
     const line = m => html`<li class="${m.level}">${icon(ICONS[m.level])}<div><b>${m.word || WORDS[m.level]}</b> ${m.text}</div></li>`;
-    fill('checks', html`${line(first)}${left ? line(left) : ''}`);
+    fill('checks', html`${line(first)}${mine ? line(mine) : ''}${left ? line(left) : ''}`);
     fill('moreChecks', rest.map(line));
-    byId('moreTitle').textContent = `Name, category${rest.length ? ` and ${plural(rest.length, 'more note', 'more notes')}` : ''}`;
-    if (!byId('name').value) byId('more').open = true;
+    byId('moreTitle').textContent = `${payee.quick ? 'Name' : 'Name, category'}${rest.length ? ` and ${plural(rest.length, 'more note', 'more notes')}` : ''}`;
+    if (!byId('name').value && !payee.quick) byId('more').open = true;
     setButtons(result.level);
 }
 const checkSoon = () => { clearTimeout(checkTimer); checkNumber++; checkTimer = setTimeout(check, 350); };
@@ -229,7 +237,7 @@ byId('payNow').onclick = async () => {
     if (byId('amount').value !== checked) { clearTimeout(checkTimer); await check(); }
     if (notEnough()) return askBalance(balanceAt ? { now: inAccount } : null, check);
     const amount = Number(byId('amount').value), name = byId('name').value.trim();
-    const wrong = !(amount > 0) ? 'amount' : !name ? 'name' : null;
+    const wrong = !(amount > 0) ? 'amount' : !name && !payee.quick ? 'name' : null;
     if (wrong) {
         if (wrong === 'name') byId('more').open = true;
         byId(wrong).setAttribute('aria-invalid', 'true');
@@ -242,7 +250,7 @@ byId('payNow').onclick = async () => {
 function goPay(amount, name) {
     const now = new Date(), by_hand = Boolean(DEVICE && !IS_DEMO && !payee.shop);
     const link = IS_DEMO ? null : by_hand ? phonePeScanner(DEVICE) : phonePeLink(payee, amount, DEVICE);
-    localStorage.setItem(PENDING, JSON.stringify({ upi_id: payee.upi_id, name, amount, payment_type: 'debit', payee_type: byId('category').value,
+    localStorage.setItem(PENDING, JSON.stringify({ quick: payee.quick, upi_id: payee.upi_id, name, amount, payment_type: 'debit', payee_type: byId('category').value,
         date: isoDay(now), time: now.toTimeString().slice(0, 5), remember: choseCategory, after_balance: balanceAt, by_hand, at: now.getTime() }));
     showWaiting();
     if (link) { remind(); location.href = link; }
@@ -253,15 +261,16 @@ function pending() {
         return entry && Date.now() - entry.at < 24 * 3600e3 ? entry : null;
     } catch { return null; }
 }
+const whatFor = entry => entry.name ? `to ${entry.name}` : entry.payee_type === 'Other' ? '' : `for ${entry.payee_type.toLowerCase()}`;
 function showWaiting() {
     const entry = pending();
     if (!entry) return show('scan');
-    byId('waitingFor').textContent = `${money(entry.amount)} to ${entry.name}, ${dayName(entry.date)}, ${clock(entry.time)}`;
+    byId('waitingFor').textContent = `${money(entry.amount)} ${whatFor(entry)}, ${dayName(entry.date)}, ${clock(entry.time)}`;
     byId('byHand').hidden = !entry.by_hand;
     byId('declined').hidden = entry.by_hand || !DEVICE || IS_DEMO;
     byId('again').hidden = byId('byHand').hidden && byId('declined').hidden;
-    if (entry.by_hand) fill('byHand', html`<p>In PhonePe’s scanner, scan the same QR, type <b>${money(entry.amount)}</b> and pay.</p>
-        <p class="pay-buttons"><a class="btn small" href="${phonePeScanner(DEVICE) || '#'}">Open PhonePe’s scanner</a><button class="btn small" type="button" data-copy>Copy UPI ID</button></p>`);
+    if (entry.by_hand) fill('byHand', html`<p>In PhonePe’s scanner, scan ${entry.quick ? 'the shop’s' : 'the same'} QR, type <b>${money(entry.amount)}</b> and pay.</p>
+        <p class="pay-buttons"><a class="btn small" href="${phonePeScanner(DEVICE) || '#'}">Open PhonePe’s scanner</a>${entry.quick ? '' : html`<button class="btn small" type="button" data-copy>Copy UPI ID</button>`}</p>`);
     show('waiting');
 }
 byId('byHand').onclick = event => { if (event.target.closest('[data-copy]')) copyId(pending()?.upi_id || ''); };
@@ -327,7 +336,7 @@ async function remind() {
     const entry = pending();
     if (!entry || !canRemind || Notification.permission !== 'granted') return;
     try {
-        await (await navigator.serviceWorker.ready).showNotification(`Did you pay ${money(entry.amount)} to ${entry.name}?`, {
+        await (await navigator.serviceWorker.ready).showNotification(`Did you pay ${money(entry.amount)} ${whatFor(entry)}`.trim() + '?', {
             body: 'Press Paid once PhonePe says it went through.', tag: 'did-you-pay', silent: true, icon: '/static/img/icon-192.png',
             data: { payment: entry.at }, actions: [{ action: 'paid', title: 'Paid' }, { action: 'unpaid', title: 'Not paid' }] });
     } catch { /* they can still come back by themselves */ }
@@ -347,7 +356,7 @@ function finish() {
     show('scan');
 }
 byId('paid').onclick = async event => {
-    const { at, by_hand, ...entry } = pending() || {};
+    const { at, by_hand, quick, ...entry } = pending() || {};
     if (!at) return finish();
     let result = await send(event.target, '/api/save-transaction', 'POST', entry);
     if (result.duplicates) {
@@ -357,14 +366,14 @@ byId('paid').onclick = async event => {
     }
     if (!result.success) return;
     finish();
-    help(`${money(entry.amount)} to ${entry.name} is saved as money out.`);
+    help(`${money(entry.amount)} ${whatFor(entry)} is saved as money out.`);
 };
 byId('notPaid').onclick = () => { finish(); help('Nothing was saved.'); };
 byId('cancel').onclick = async () => {
     clearTimeout(checkTimer);
     checkNumber++;
     const amount = Number(byId('amount').value) || 0;
-    const left = { upi_id: payee.upi_id, mc: payee.mc, name: byId('name').value, amount, category: choseCategory ? byId('category').value : '' };
+    const left = { quick: payee.quick, upi_id: payee.upi_id, mc: payee.mc, name: byId('name').value, amount, category: choseCategory ? byId('category').value : '' };
     show('scan');
     if (!amount) return;
     const result = await api('/api/pay/not-now', 'POST', left);
@@ -372,12 +381,14 @@ byId('cancel').onclick = async () => {
 };
 
 byId('camera').onclick = startCamera;
+byId('justAmount').onclick = quickCheck;
 byId('picture').onclick = () => byId('qrFile').click();
 byId('qrFile').onchange = event => { if (event.target.files[0]) readPicture(event.target.files[0]); event.target.value = ''; };
 if (byId('sample')) byId('sample').onclick = async () => readPicture(await (await fetch("{{ url_for('static', filename='img/sample-qr.png') }}")).blob());
 document.addEventListener('visibilitychange', () => { if (document.hidden) stopCamera(); else offerReminder(); });  // they may have just changed the phone's settings
 const opened = /^#(paid|unpaid|open)-(\d+)$/.exec(location.hash);  // from the notification, when this page was closed
 if (opened) { history.replaceState(null, '', location.pathname); answered(opened[1], Number(opened[2])); } else showWaiting();
+if (new URLSearchParams(location.search).has('check') && !pending()) quickCheck();
 // Someone who already allowed the camera can start scanning straight away
 if (!pending()) navigator.permissions?.query({ name: 'camera' }).then(p => { if (p.state === 'granted' && !stream && byId('payment').hidden) startCamera(); }).catch(() => {});
 </script>

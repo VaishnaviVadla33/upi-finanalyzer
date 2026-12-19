@@ -34,6 +34,7 @@
         <a href="/map">{{ ui.icon('map') }}People</a><a href="/analytics">{{ ui.icon('chart') }}Charts</a>
     </nav>
 
+    <section class="sheet area-worth" id="worth" hidden><div class="sheet-head"><h2>Was it worth it?</h2><a class="btn small" href="/worth">What it learned</a></div><div id="worthAsk"></div></section>
     <section class="sheet area-savings" id="savings"><div class="sheet-head"><h2>Savings</h2><a class="btn small" href="/settings#goal">Change goal</a></div><div class="savings" id="goal"></div></section>
     <section class="sheet area-month"><div class="sheet-head"><h2 id="monthTitle">This month</h2><a class="btn small" href="/analytics">See charts</a></div><div id="month"></div></section>
     <section class="sheet area-bill"><div class="sheet-head"><h2>Next bill</h2><a class="btn small" href="/plan">All bills</a></div><div id="bill"></div></section>
@@ -47,6 +48,7 @@
 {% endblock %}
 
 {% block scripts %}
+<script src="{{ url_for('static', filename='js/worth.js') }}"></script>
 <script>
 (async () => {
     const result = await api('/api/dashboard-data');
@@ -66,6 +68,8 @@
     drawMonth(data, now, before);
     drawSavings(data, thisMonth);
     drawUnspent(data.unspent, thisMonth);
+    byId('worth').hidden = !data.worth.length;
+    if (data.worth.length) askWorth('worthAsk', data.worth, given => fill('worthAsk', html`<p>${given ? 'Thanks. Your answers help it warn you before you pay.' : 'Done.'} It asks about new payments the next day.</p>`));
 
     const bill = data.plan.bills.find(b => b.late <= 10);
     fill('bill', bill ? html`<div class="next-bill"><span class="leaf" aria-hidden="true"><small>${monthName(bill.due.slice(0, 7))}</small><b>${Number(bill.due.slice(8))}</b></span>

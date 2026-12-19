@@ -39,6 +39,7 @@ import prepay
 import push
 import savings
 import unspent
+import worth
 from receipt_methods import available_methods, extract_transaction_details
 
 load_dotenv()  # before anything below reads a setting
@@ -437,7 +438,7 @@ def start_demo():
         session['user_name']  = demo_store.DEMO_NAME
     target = request.args.get('to', '')
     # Only our own pages, so this link cannot send people to another site
-    return redirect(target if target in ('/pay', '/upload', '/analytics', '/plan', '/map', '/history', '/group', '/settings') else '/dashboard')
+    return redirect(target if target in ('/pay', '/upload', '/analytics', '/plan', '/map', '/history', '/group', '/settings', '/worth') else '/dashboard')
 
 @app.route('/logout')
 def logout():
@@ -498,6 +499,13 @@ def map_page():
     return render_template('map.html',
                            user_name=session.get('user_name'),
                            active_page='map')
+
+@app.route('/worth')
+@login_required
+def worth_page():
+    return render_template('worth.html',
+                           user_name=session.get('user_name'),
+                           active_page='worth')
 
 @app.route('/plan')
 @login_required
@@ -955,17 +963,76 @@ _pay_cache = {}
 
 
 def scanned_payment():
-    """Return the (payee, amount) a scan page sent, or raise ValueError."""
+    """Return the (payee, amount) the pay page sent, or raise ValueError. A quick check has no UPI ID."""
     data = request.get_json(silent=True) or {}
     try:
         payee = {'upi_id': prepay.clean_upi_id(data.get('upi_id')), 'name': str(data.get('name') or '').strip()[:120],
                  'mc': str(data.get('mc') or '')[:4], 'category': data.get('category') if data.get('category') in ledger.CATEGORIES else None}
         amount = round(float(data.get('amount') or 0), 2)
-        if not payee['upi_id'] or not 0 <= amount < 1e9:
+        if not (payee['upi_id'] or data.get('quick') is True) or not 0 <= amount < 1e9:
             raise ValueError
     except (TypeError, ValueError):
         raise ValueError('Scan the QR again, or check the amount.')
     return payee, amount
+
+
+def check_before_paying(payee, amount, entries, settings):
+    """The budget check, plus what they regretted before. In the test, some of those warnings are held back by chance."""
+    def regret(name, category):
+        payment = {'upi_id': payee['upi_id'], 'name': name, 'payee_type': category, 'amount': amount}
+        try:
+            found = worth.warning(payment, entries, settings)
+            if not found or not settings.get('worth_test'):
+                return found
+            trials, shown = worth.assign(settings, payment)
+            if trials != settings.get('worth_trials'):
+                user_settings_collection.document(session['user_email']).set({'worth_trials': trials}, merge=True)
+                settings['worth_trials'] = trials
+            return found if shown else None
+        except Exception as e:
+            print(f"Checking regrets failed: {type(e).__name__}")
+            return None  # the budget check still works
+    return prepay.check(payee, amount, entries, settings, regret=regret)
+
+
+@app.route('/api/worth', methods=['GET', 'POST'])
+@login_required
+def worth_data():
+    """GET: questions and what was learned. POST: one answer ("yes", "no", "skip", or null to forget it)."""
+    if not db:
+        return jsonify({'success': False, 'message': 'Database not available.'})
+    email = session['user_email']
+    try:
+        entries, settings = load_transactions(email), load_settings(email)
+        if request.method == 'POST':
+            data = request.get_json(silent=True) or {}
+            entry_id, value = data.get('id'), data.get('answer')
+            mine = any(t['id'] == entry_id and t['payment_type'] == 'debit' for t in entries)
+            if not mine or value not in (None, *worth.ANSWERS):
+                return jsonify({'success': False, 'message': 'That payment is not in your entries any more.'})
+            user_settings_collection.document(email).set({'worth': worth.answer(settings, entry_id, value)}, merge=True)
+            _pay_cache.pop(session.get('demo_id') or email, None)
+            return jsonify({'success': True, 'message': 'Saved.' if value else 'Answer removed.'})
+        bills = [bill['name'] for bill in planner.make_plan(entries, settings)['bills']]
+        return jsonify({'success': True, 'data': dict(worth.summary(entries, settings),
+                        questions=worth.questions(entries, settings, bills, more=request.args.get('more') == '1'))})
+    except Exception as e:
+        return problem(e, 'Could not do that right now. Please try again.')
+
+
+@app.route('/api/worth/test', methods=['PUT'])
+@login_required
+def change_worth_test():
+    """Turn the warning test on or off. Off means every warning is shown."""
+    on = (request.get_json(silent=True) or {}).get('on')
+    if not db or not isinstance(on, bool):
+        return jsonify({'success': False, 'message': 'Could not change that.'})
+    try:
+        user_settings_collection.document(session['user_email']).set({'worth_test': on}, merge=True)
+        _pay_cache.pop(session.get('demo_id') or session['user_email'], None)
+        return jsonify({'success': True, 'message': 'The test is on.' if on else 'The test is off. Every warning is shown.'})
+    except Exception as e:
+        return problem(e, 'Could not change that. Please try again.')
 
 
 @app.route('/api/pay/check', methods=['POST'])
@@ -985,7 +1052,7 @@ def check_payment():
             _pay_cache.pop(old, None)
         if who not in _pay_cache or not amount:
             _pay_cache[who] = now, (load_transactions(session['user_email']), load_settings(session['user_email']))
-        return jsonify({'success': True, **prepay.check(payee, amount, *_pay_cache[who][1])})
+        return jsonify({'success': True, **check_before_paying(payee, amount, *_pay_cache[who][1])})
     except Exception as e:
         return problem(e, 'The budget check is not working right now. You can still pay.')
 
@@ -1006,10 +1073,10 @@ def leave_payment(item_id=None):
         payee, amount = scanned_payment()
         entries, settings = load_transactions(email), load_settings(email)
         # Checked again here, so the page cannot decide what counts
-        result = prepay.check(payee, amount, entries, settings)
+        result = check_before_paying(payee, amount, entries, settings)
         if not amount or not result['warned']:
             return jsonify({'success': True, 'counted': False})
-        settings['unspent'] = unspent.add(settings, dict(payee, name=result['name']), amount)
+        settings['unspent'] = unspent.add(settings, dict(payee, name=result['name'], category=result['category']), amount)
         user_settings_collection.document(email).set({'unspent': settings['unspent']}, merge=True)
         return jsonify({'success': True, 'counted': True, 'month': unspent.summary(entries, settings)['month']})
     except ValueError as e:
@@ -1111,6 +1178,7 @@ def dashboard_data():
         data['savings'] = savings.summary(settings)
         data['unspent'] = unspent.summary(transactions, settings)
         data['plan'] = planner.make_plan(transactions, settings)
+        data['worth'] = worth.questions(transactions, settings, [bill['name'] for bill in data['plan']['bills']])
         data['savings_progress'], data['triggered_alerts'], _ = ledger.check_goals(transactions, settings)
         data['goal_on'] = bool((settings.get('savings_goal') or {}).get('enabled'))
         data['limit_count'] = len([a for a in settings.get('spending_alerts') or [] if a.get('enabled', True)])

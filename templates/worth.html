@@ -1,0 +1,86 @@
+{% extends "base.html" %}
+{% block title %}Worth it? - FinAnalyzer{% endblock %}
+
+{% block content %}
+<header class="page-head">
+    <div><h1>Worth it?</h1><p>Say which payments you regret. FinAnalyzer learns the pattern and warns you before the next one.</p></div>
+</header>
+
+<div class="worth-page">
+    <section class="sheet"><div class="sheet-head"><h2>Was it worth it?</h2></div><div id="ask"><p class="soft">Loading…</p></div></section>
+    <section class="sheet"><div class="sheet-head"><h2>What you regret</h2><button class="btn small" type="button" id="seeAnswers" hidden>Your answers</button></div><div id="learned"></div></section>
+    <section class="sheet"><div class="sheet-head"><h2>Do warnings help you?</h2></div><div id="test"></div></section>
+    <section class="sheet"><div class="sheet-head"><h2>How well does it know you?</h2></div><div id="known"></div></section>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/worth.js') }}"></script>
+<script>
+async function load(more = false) {
+    const result = await api(`/api/worth${more ? '?more=1' : ''}`);
+    if (!result.success) return fill('ask', html`<p class="message bad">${result.message}</p>`);
+    const data = result.data;
+    if (data.questions.length) askWorth('ask', data.questions, () => load());
+    else drawDone(more);
+    drawLearned(data);
+    drawTest(data.test);
+    drawKnown(data);
+}
+
+function drawDone(asked) {
+    fill('ask', asked ? html`<p class="soft">There is nothing more to ask about. New payments are asked about the next day.</p>`
+        : html`<p>That is all for now. New payments are asked about the next day.</p><p><button class="btn" type="button" id="moreNow">Ask me more now</button></p>`);
+    byId('ask').onclick = null;
+    if (byId('moreNow')) byId('moreNow').onclick = () => load(true);
+}
+
+function drawLearned(data) {
+    const left = data.enough - data.count;
+    byId('seeAnswers').hidden = !data.count;
+    byId('seeAnswers').onclick = () => showAnswers(data.latest);
+    fill('learned', !data.count ? html`<p class="soft">Your answers will show up here. It needs ${data.enough} of them before it can warn you.</p>`
+        : html`<dl class="pair"><div><dt>Regretted, all time</dt><dd class="out">${money(data.cost)}</dd></div><div><dt>Regretted this month</dt><dd>${money(data.cost_month)}</dd></div></dl>
+            <p class="soft small">${plural(data.regretted, 'payment')} of the ${data.count} you answered, which came to ${money(data.spent)}.</p>
+            ${left > 0 ? html`<p>${plural(left, 'more answer')} and it can start to warn you.</p>`
+            : data.patterns.length ? html`<ul class="note-list">${data.patterns.map(p => html`<li><b>${p.words[0].toUpperCase() + p.words.slice(1)}</b><br>
+                <span class="soft">You regretted ${p.regretted} of the last ${p.of}. Those cost ${money(p.cost)}.</span></li>`)}</ul>
+                <p class="soft small">Scan and pay can warn you before you make one of these.</p>`
+            : html`<p>No pattern yet. Nothing you pay for often is something you often regret.</p>`}`);
+}
+
+function showAnswers(latest) {
+    openDialog('Your answers', html`<ul class="note-list">${latest.map(t => html`<li class="row"><span style="flex:1">${money(t.amount)} to ${t.name}<br>
+            <small class="soft">${dayName(t.date)}</small> <small class="${t.regret ? 'out' : 'in'}">${t.regret ? 'Regret it' : 'Worth it'}</small></span>
+        <button class="btn small" type="button" data-change="${t.id}" data-to="${t.regret ? 'yes' : 'no'}">Change</button>
+        <button class="btn small" type="button" data-change="${t.id}" aria-label="Remove the answer for ${t.name}">Remove</button></li>`)}</ul>`)
+        .addEventListener('click', async event => {
+            const button = event.target.closest('[data-change]');
+            if (button && (await send(button, '/api/worth', 'POST', { id: button.dataset.change, answer: button.dataset.to || null })).success) {
+                button.closest('dialog').close();
+                load();
+            }
+        });
+}
+
+function drawTest(test) {
+    const side = (words, s) => html`<div><dt>${words}</dt><dd>${s.paid} of ${s.checked}</dd><small class="soft">paid anyway. ${money(Math.round(s.average))} on average, counting the ones not paid</small></div>`;
+    const any = test.shown.checked + test.hidden.checked;
+    const verdict = !test.ready ? `Too early to say. It needs ${test.needed} payments of each kind, and a day to see if you paid.`
+        : test.chance >= 0.95 ? `Yes, they seem to help. There is about a ${Math.min(99, Math.floor(test.chance * 100))}% chance that warnings really make you pay less often.`
+        : test.chance <= 0.05 ? 'No. You paid more often after a warning than without one.' : 'Not clear yet. The difference could still be luck.';
+    fill('test', html`${any || test.on ? html`<dl class="pair sides">${side('With a warning', test.shown)}${side('Warning held back', test.hidden)}</dl><p><b>${verdict}</b></p>` : ''}
+        <p class="soft small">The test holds back about half of the “Think again” warnings, chosen by chance, and compares what you pay. Budget and balance warnings always show. You will not be told which ones were held back.</p>
+        <p><button class="btn ${test.on ? '' : 'main'}" type="button" id="switchTest">${test.on ? 'Stop the test' : 'Start the test'}</button></p>`);
+    byId('switchTest').onclick = async event => { if ((await send(event.target, '/api/worth/test', 'PUT', { on: !test.on })).success) load(); };
+}
+
+function drawKnown(data) {
+    const h = data.how_well;
+    fill('known', !h ? html`<p>Still learning: ${data.count} of ${data.known} answers.</p><div class="meter"><i style="width:${Math.min(100, data.count / data.known * 100)}%"></i></div>`
+        : html`<p>It guessed <b>${h.right} of your last ${h.tested}</b> answers right, before seeing them.</p>
+            <p class="soft">Always guessing your usual answer would get ${h.simple} right${h.right - h.simple >= h.tested * 0.05 ? ', so it has learned something about you.' : ', so it is about the same so far. More answers help.'}</p>`);
+}
+load();
+</script>
+{% endblock %}

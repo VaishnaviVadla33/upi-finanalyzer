@@ -25,6 +25,10 @@ in-memory copy, so the demo never reads or writes the real database, sends email
   a total that does not reset
 - **Not spent**: when a warning makes someone press Not now, the amount is added up. Paying the same person within a day
   takes it off again
+- **Worth it?**: asks whether past payments were worth it, learns what you regret with a small logistic regression, and
+  warns you before a similar payment. It scores itself only on answers it had not seen, next to a simple guess
+- **Do warnings help?**: an optional randomised test holds back half of those warnings and compares what was paid
+- **Quick check**: type an amount and see if it fits your budget, without scanning first
 - **Installs like an app**: home screen icon, full screen, shortcuts and a page for when there is no internet. On Android,
   receipts can be shared into it from another app
 - **Duplicate protection**: the 12-digit UTR is read from each receipt, and a repeated payment needs a clear yes
