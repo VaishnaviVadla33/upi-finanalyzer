@@ -79,7 +79,7 @@
         ('goal', '/dashboard', 'Save towards a goal', 'Pick a monthly amount. Note what you move to savings or take out, and see the total grow.'),
         ('settings', '/settings#alerts', 'Set spending limits', 'For a day, week, month or year, on everything or one category such as food.'),
         ('bell', '/settings#notifications', 'Get notified', 'Hear about it on this device or by email when you spend too much.'),
-        ('people', '/group', 'Share with a group', 'See spending together with family, flatmates or friends.'),
+        ('people', '/group', 'Split bills with a group', 'Add what each person paid. The app works out who owes whom, also for friends without the app.'),
         ('settings', '/settings', 'Change your details', 'Update your name, password and colours, or delete your entries.'),
     ] %}
     <a href="{{ url_for('start_demo', to=url) if public else url }}">{{ icon(name) }}<b>{{ title }}</b><span>{{ text }}</span></a>

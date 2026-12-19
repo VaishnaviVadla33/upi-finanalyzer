@@ -23,27 +23,31 @@
         </ol>
     </section>
 
-    <section class="sheet install" id="installCard" hidden aria-labelledby="installTitle">
-        <img src="{{ url_for('static', filename='img/icon-192.png') }}" alt="" width="52" height="52">
-        <div><h2 id="installTitle">Keep FinAnalyzer on your phone</h2><p class="soft small">It opens full screen from your home screen, like any other app.</p></div>
-        <div class="pay-buttons"><button class="btn main" type="button" data-install>Install</button><button class="btn" type="button" data-no-install>Not now</button></div>
-    </section>
-
     <nav class="shortcuts" aria-label="Shortcuts">
-        <a href="/plan">{{ ui.icon('plan') }}Bills</a><a href="/settings#alerts">{{ ui.icon('bell') }}Limits</a>
+        <a href="/group?add">{{ ui.icon('people') }}Split a bill</a><a href="/plan">{{ ui.icon('plan') }}Bills</a>
         <a href="/map">{{ ui.icon('map') }}People</a><a href="/analytics">{{ ui.icon('chart') }}Charts</a>
     </nav>
 
-    <section class="sheet area-worth" id="worth" hidden><div class="sheet-head"><h2>Was it worth it?</h2><a class="btn small" href="/worth">What it learned</a></div><div id="worthAsk"></div></section>
-    <section class="sheet area-savings" id="savings"><div class="sheet-head"><h2>Savings</h2><a class="btn small" href="/settings#goal">Change goal</a></div><div class="savings" id="goal"></div></section>
-    <section class="sheet area-month"><div class="sheet-head"><h2 id="monthTitle">This month</h2><a class="btn small" href="/analytics">See charts</a></div><div id="month"></div></section>
-    <section class="sheet area-bill"><div class="sheet-head"><h2>Next bill</h2><a class="btn small" href="/plan">All bills</a></div><div id="bill"></div></section>
-    <section class="sheet area-limits"><div class="sheet-head"><h2>Spending limits</h2><a class="btn small" href="/settings#alerts">Change</a></div><div id="alerts"></div></section>
-    <section class="sheet area-unspent" id="unspent" hidden><div class="sheet-head"><h2>Not spent</h2><button class="btn small" type="button" id="seeUnspent">See all</button></div><div id="unspentText"></div></section>
-    <section class="sheet passbook area-latest" id="latest" hidden>
-        <div class="passbook-top"><h2>Latest payments</h2><a class="btn small" href="/history">See all</a></div>
-        <table class="ledger" id="ledger"></table>
-    </section>
+    <div class="home-cols">
+        <div class="stack">
+            <section class="sheet" aria-labelledby="glanceTitle"><h2 id="glanceTitle">At a glance</h2><ul class="glance">
+                <li id="bill"></li><li id="alerts"></li><li id="groupRow"></li><li id="unspent" hidden></li></ul></section>
+            <section class="sheet" id="worth" hidden><div class="sheet-head"><h2>Was it worth it?</h2><a class="btn small" href="/worth">What it learned</a></div><div id="worthAsk"></div></section>
+            <section class="sheet"><div class="sheet-head"><h2 id="monthTitle">This month</h2><a class="btn small" href="/analytics">See charts</a></div><div id="month"></div></section>
+        </div>
+        <div class="stack">
+            <section class="sheet" id="savings"><div class="sheet-head"><h2>Savings</h2><a class="btn small" href="/settings#goal">Change goal</a></div><div class="savings" id="goal"></div></section>
+            <section class="sheet passbook" id="latest" hidden>
+                <div class="passbook-top"><h2>Latest payments</h2><a class="btn small" href="/history">See all</a></div>
+                <table class="ledger" id="ledger"></table>
+            </section>
+            <section class="sheet install" id="installCard" hidden aria-labelledby="installTitle">
+                <img src="{{ url_for('static', filename='img/icon-192.png') }}" alt="" width="52" height="52">
+                <div><h2 id="installTitle">Keep FinAnalyzer on your phone</h2><p class="soft small">It opens full screen from your home screen, like any other app.</p></div>
+                <div class="pay-buttons"><button class="btn main" type="button" data-install>Install</button><button class="btn" type="button" data-no-install>Not now</button></div>
+            </section>
+        </div>
+    </div>
 </div>
 {% endblock %}
 
@@ -71,16 +75,35 @@
     byId('worth').hidden = !data.worth.length;
     if (data.worth.length) askWorth('worthAsk', data.worth, given => fill('worthAsk', html`<p>${given ? 'Thanks. Your answers help it warn you before you pay.' : 'Done.'} The more it knows you, the less it asks.</p>`));
 
-    const bill = data.plan.bills.find(b => b.late <= 10);
-    fill('bill', bill ? html`<div class="next-bill"><span class="leaf" aria-hidden="true"><small>${monthName(bill.due.slice(0, 7))}</small><b>${Number(bill.due.slice(8))}</b></span>
-            <p><b>${bill.name}</b><br><span class="soft">${bill.late ? 'Expected' : 'Due'} ${dayName(bill.due)}</span></p><b class="num">${money(bill.amount)}</b></div>`
-        : html`<p class="soft">Rent, recharges and subscriptions appear here after three payments.</p>`);
-    const limits = data.limit_count, over = data.triggered_alerts;
-    fill('alerts', !limits ? html`<p class="soft">Get a warning before spending runs away. Press Change to add a limit.</p>`
-        : !over.length ? html`<p>You are within ${limits === 1 ? 'your limit' : `all ${limits} limits`}.</p>`
-        : html`<ul class="note-list">${over.map(a => html`<li><b class="out">${a.name} is over its limit</b><br>
-            <span class="soft">${money(a.current)} spent, ${a.type} limit ${money(a.limit)}</span></li>`)}</ul>`);
+    drawGlance(data);
 })();
+
+// ── At a glance: one line each, and each line opens its page ──
+const glanceRow = (url, mark, title, note, value = '', tone = '') => html`<a href="${url}">${mark}<span><b>${title}</b><small>${note}</small></span>${value ? html`<b class="num ${tone}">${value}</b>` : ''}</a>`;
+const glanceIcon = name => html`<i class="glance-icon">${icon(name)}</i>`;
+
+function drawGlance(data) {
+    const bill = data.plan.bills.find(b => b.late <= 10), over = data.triggered_alerts, close = data.closest_limit;
+    fill('bill', bill ? glanceRow('/plan', html`<span class="leaf" aria-hidden="true"><small>${monthName(bill.due.slice(0, 7))}</small><b>${Number(bill.due.slice(8))}</b></span>`,
+        bill.name, `Next bill, ${bill.late ? 'expected' : 'due'} ${dayName(bill.due)}`, money(bill.amount))
+        : glanceRow('/plan', glanceIcon('plan'), 'Bills', 'Rent and recharges appear after three payments'));
+    const period = { daily: 'today', weekly: 'this week', monthly: 'this month', yearly: 'this year' };
+    fill('alerts', !close ? glanceRow('/settings#alerts', glanceIcon('bell'), 'Set a spending limit', 'Get a warning before you spend too much')
+        : html`${glanceRow('/settings#alerts', glanceIcon('bell'), over.length > 1 ? `${over.length} limits are reached` : over.length ? `${over[0].name}: limit reached` : close.name,
+            over.length > 1 ? over.map(a => a.name).join(', ') : `${money(close.current)} of ${money(close.limit)} ${period[close.type] || ''}`, `${Math.round(close.percentage)}%`, over.length ? 'out' : '')}
+            <div class="meter ${over.length ? 'over' : ''}" aria-hidden="true"><i style="width:${Math.min(100, close.percentage)}%"></i></div>`);
+    drawGroups();
+}
+/** Loaded after the rest, so groups never slow Home down. */
+async function drawGroups() {
+    fill('groupRow', glanceRow('/group', glanceIcon('people'), 'Groups', 'Loading…'));
+    const result = await api('/api/groups');
+    const open = (result.groups || []).filter(g => !g.waiting && !g.archived), owed = Math.round(sum(open, g => g.owed * 100)) / 100, uneven = open.filter(g => g.owed);
+    fill('groupRow', !result.success ? glanceRow('/group', glanceIcon('people'), 'Groups', 'Could not load them just now')
+        : !open.length ? glanceRow('/group', glanceIcon('people'), 'Split bills with friends', 'See who owes whom')
+        : !uneven.length ? glanceRow('/group', glanceIcon('people'), 'Groups', 'Everyone is settled')
+        : glanceRow('/group', glanceIcon('people'), owed > 0 ? 'You get back' : owed < 0 ? 'You owe' : 'Groups', uneven.map(g => g.name).join(', '), owed ? money(Math.abs(owed)) : 'Even', owed > 0 ? 'in' : owed < 0 ? 'out' : ''));
+}
 
 // ── Balance ──
 function drawBalance(data, now) {
@@ -138,10 +161,10 @@ function drawMonth(data, now, before) {
 // ── Payments they were warned about and did not make ──
 function drawUnspent(kept, thisMonth) {
     byId('unspent').hidden = !kept.count;
-    fill('unspentText', html`<dl class="pair"><div><dt>In ${thisMonth}</dt><dd class="in">${money(kept.month)}</dd></div><div><dt>Since you started</dt><dd>${money(kept.total)}</dd></div></dl>
-        <p class="soft small">You saw a warning on Scan and pay and pressed Not now.</p>`);
+    fill('unspent', html`<button type="button" id="seeUnspent">${glanceIcon('tick')}<span><b>Not spent</b><small>After a warning, ${kept.month ? `in ${thisMonth}` : 'since you started'}</small></span><b class="num in">${money(kept.month || kept.total)}</b></button>`);
     byId('seeUnspent').onclick = () => openDialog('Payments you did not make', html`
-        <p class="soft">If you pay the same person within a day, that amount is taken off.</p>
+        <p>You saw a warning on Scan and pay and pressed Not now. ${money(kept.month)} in ${thisMonth}, ${money(kept.total)} since you started.</p>
+        <p class="soft small">If you pay the same person within a day, that amount is taken off.</p>
         <ul class="note-list">${kept.items.map(i => html`<li class="row"><span style="flex:1">${money(i.kept)} to ${i.name}<br><small class="soft">${dayName(i.at.slice(0, 10))}, ${clock(i.at.slice(11, 16))}</small></span>
             <button class="btn small" type="button" data-remove="${i.id}" aria-label="Remove ${money(i.kept)} to ${i.name}">Remove</button></li>`)}</ul>`)
         .addEventListener('click', async event => {
@@ -158,8 +181,7 @@ function drawSavings(data, thisMonth) {
             <p class="soft small">${goal.status === 'achieved' ? 'You reached this month’s goal.' : `${money(goal.remaining)} to go.`}${goal.can_save ? ` You can still save ${money(goal.can_save)} this month.` : ''}</p>
             ${goal.current < 0 ? html`<p class="soft small">You took out ${money(-goal.current)} more than you moved in this month.</p>` : ''}</div>`
         : html`<p class="soft">Choose an amount to keep each month with Change goal.</p>`}
-        ${saved.moves.length ? html`<dl class="trio"><div><dt>In savings now</dt><dd class="in">${money(saved.total)}</dd></div>
-            <div><dt>Saved in ${thisMonth}</dt><dd>${money(saved.month)}</dd></div><div><dt>Taken out, all time</dt><dd>${money(saved.taken)}</dd></div></dl>` : ''}
+        ${saved.moves.length ? html`<p><b class="num in">${money(saved.total)}</b> in savings now${saved.taken ? html`, <span class="soft">${money(saved.taken)} taken out so far</span>` : ''}</p>` : ''}
         <div class="pay-buttons"><button class="btn main" type="button" id="moveIn">Move to savings</button>
             ${saved.total > 0 ? html`<button class="btn" type="button" id="takeOut">Take out</button>` : ''}</div>
         <div class="row">${saved.moves.length ? html`<button class="btn small" type="button" id="everyMonth">See every month</button>` : ''}

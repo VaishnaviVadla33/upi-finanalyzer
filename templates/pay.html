@@ -461,6 +461,15 @@ if (asked) way = 'phonepe';
 if (opened) { history.replaceState(null, '', location.pathname); answered(opened[1], Number(opened[2])); } else showWaiting();
 // The Scan button means scan. The demo waits for a tap, so a visitor is not asked for their camera at once
 if (!byId('scan').hidden && !IS_DEMO && !opened) startCamera();
-else if (asked && !pending()) byId('amount').focus();
+else if (asked && !pending()) {
+    const next = JSON.parse(sessionStorage.getItem('payNext') || 'null');  // paying someone back from a group
+    sessionStorage.removeItem('payNext');
+    if (next) {
+        byId('amount').value = next.amount;
+        byId('name').value = next.name;
+        typedName = true;
+        check();
+    } else byId('amount').focus();
+}
 </script>
 {% endblock %}

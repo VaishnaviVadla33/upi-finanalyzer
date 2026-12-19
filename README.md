@@ -44,7 +44,7 @@ in-memory copy, so the demo never reads or writes the real database, sends email
   period at 80% and 100% of a limit, when savings are being spent, and at 25% above a usual month
 - **Stats**: months, categories, most-paid names and a weekday by time-of-day map
 - **Entries**: search, filter, edit, delete and download as CSV
-- **Groups**: invite by code, approve members, see shared spending and an equal-split view
+- **Groups**: split a bill equally, by amount or by parts, also with people who have no account; see who owes whom, settle in few payments, and keep personal entries private unless a member shares them
 - **Settings**: savings goal, daily to yearly limits, name, password, light or dark, delete all entries
 
 The exact rules behind every feature are in the [guide](docs/README.md).
@@ -215,6 +215,7 @@ The application will automatically redeploy on every push to the deployment bran
 
 ```
 app.py               Routes, login, groups and email
+split.py             Splitting bills, balances and settling them
 ledger.py            Balances, monthly totals, goals and limits
 payees.py            Remembered categories and duplicate checks
 planner.py           Repeating bills, safe to spend and the forecast
@@ -274,7 +275,14 @@ tests/               python -m unittest discover -s tests
 - `POST /api/group/<id>/leave` - Leave group
 - `POST /api/group/<id>/member/<email>/approve` - Approve someone who asked to join
 - `DELETE /api/group/<id>/member/<email>` - Remove member
-- `GET /api/group-analytics/<id>` - Get group analytics
+- `GET /api/group/<id>/money` - Shared expenses, balances and the payments that settle them
+- `POST /api/group/<id>/expenses` - Add a shared expense (`PUT` or `DELETE` on `/expenses/<expense_id>` to change it)
+- `POST /api/group/<id>/repaid` - Record that one person paid another back
+- `POST /api/group/<id>/remind` - Remind someone who owes you, once a day
+- `POST /api/group/<id>/guests` - Add a person by name (`/guests/<guest>/link` moves their expenses to an account)
+- `PUT /api/group/<id>/share-entries` - Choose if this group may see all your own entries
+- `GET /api/group-analytics/<id>` - Entries of the members who chose to share them
+- `GET /join/<code>` - Invite link
 
 ### Settings Endpoints
 

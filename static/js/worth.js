@@ -7,11 +7,10 @@ function askWorth(holder, questions, done) {
         const q = questions[next];
         if (!q) return done(given);
         fill(holder, html`<div class="worth-ask"><p class="worth-what"><b class="num">${money(q.amount)}</b> to <b>${q.name}</b><br>
-                <span class="soft">${dayName(q.date)}${q.time ? `, ${clock(q.time)}` : ''}</span></p>
+                <span class="soft">${dayName(q.date)}${q.time ? `, ${clock(q.time)}` : ''}${questions.length > 1 ? ` (${next + 1} of ${questions.length})` : ''}</span></p>
             <div class="pay-buttons"><button class="btn main" type="button" data-answer="yes">Worth it</button>
-                <button class="btn main regret" type="button" data-answer="no">Regret it</button></div>
-            <div class="row"><button class="btn small" type="button" data-answer="skip">Skip</button>
-                <span class="soft small">${questions.length > 1 ? `${next + 1} of ${questions.length}` : ''}</span></div></div>`);
+                <button class="btn main regret" type="button" data-answer="no">Regret it</button>
+                <button class="btn" type="button" data-answer="skip">Skip</button></div></div>`);
     };
     document.getElementById(holder).onclick = async event => {
         const button = event.target.closest('[data-answer]');

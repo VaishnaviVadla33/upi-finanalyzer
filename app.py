@@ -38,6 +38,7 @@ import planner
 import prepay
 import push
 import savings
+import split
 import unspent
 import worth
 from receipt_methods import available_methods, extract_transaction_details
@@ -448,6 +449,11 @@ def logout():
 @app.route('/dashboard')
 @login_required
 def dashboard():
+    code = request.cookies.get('join')
+    if code and not is_demo():  # they came from an invite link and had to sign in first
+        response = redirect(url_for('group', join=code))
+        response.delete_cookie('join')
+        return response
     return render_template('dashboard.html',
                            user_name=session.get('user_name'),
                            active_page='dashboard')
@@ -1181,6 +1187,8 @@ def dashboard_data():
         data['worth'] = worth.questions(transactions, settings, [bill['name'] for bill in data['plan']['bills']])
         data['savings_progress'], data['triggered_alerts'], _ = ledger.check_goals(transactions, settings)
         data['goal_on'] = bool((settings.get('savings_goal') or {}).get('enabled'))
+        limits = ledger.limits_in_use(transactions, settings, datetime.now(ledger.IST))
+        data['closest_limit'] = max(limits, key=lambda limit: limit['percentage'], default=None)
         data['limit_count'] = len([a for a in settings.get('spending_alerts') or [] if a.get('enabled', True)])
         # They are looking at the app already, so a new alert only goes in the list
         check_alerts(session['user_email'], transactions, settings, send=False)
@@ -1477,7 +1485,10 @@ def get_all_groups():
         return jsonify({'success': False, 'message': 'Database not available'})
     email, groups = session['user_email'], []
     try:
-        for doc in find_groups(email):
+        found = find_groups(email)
+        mine_in = [doc.id for doc in found if not doc.to_dict().get('is_archived') and is_active_member(doc.to_dict(), email)]
+        owed = {group_id: split.balances(rows).get(email, 0) / 100 for group_id, rows in load_expenses(mine_in).items()}
+        for doc in found:
             group = group_for_page(doc)
             short = {key: group.get(key) for key in ('id', 'name', 'type', 'color')} | {'members': []}
             mine = next((m for m in group['members'] if m.get('email') == email), {})
@@ -1488,7 +1499,7 @@ def get_all_groups():
                 # Waiting for approval: show that the request exists, but nothing about the group's people
                 groups.append(dict(short, waiting=True))
             elif mine:
-                groups.append(group)
+                groups.append(dict(group, owed=owed.get(group['id'], 0)))
         return jsonify({'success': True, 'groups': groups})
     except Exception as e:
         return problem(e, 'Could not load your groups.')
@@ -1700,7 +1711,8 @@ def delete_group(group_id):
         if group_data.get('admin_email') != user_email:
             return jsonify({'success': False, 'message': 'Only admin can delete group'})
         
-        # Delete the group
+        for expense in load_expenses([group_id])[group_id]:
+            current_store().collection('group_expenses').document(expense['id']).delete()
         group_ref.delete()
         
         return jsonify({'success': True, 'message': 'Group deleted successfully'})
@@ -1779,16 +1791,16 @@ def remove_member(group_id, member_email):
         if member_email == group_data.get('admin_email'):
             return jsonify({'success': False, 'message': 'Cannot remove group owner'})
         
-        # Remove member
-        members = group_data.get('members', [])
-        members = [m for m in members if m.get('email') != member_email]
-        
-        group_ref.update({
-            **member_list(members),
-            'updated_at': datetime.now()
-        })
-        
-        return jsonify({'success': True, 'message': 'Member removed successfully'})
+        if not any(m.get('email') == member_email for m in group_data.get('members', [])):
+            return jsonify({'success': False, 'message': 'Member not found'})
+        if not is_active_member(group_data, member_email):
+            waiting = [m for m in group_data['members'] if m.get('email') != member_email]
+            group_ref.update({**member_list(waiting), 'updated_at': datetime.now()})
+            return jsonify({'success': True, 'message': 'Request declined.'})
+        if owed_to(member_email, group_id):
+            return jsonify({'success': False, 'message': 'They still owe money or are owed some. Settle it under Balances first.'})
+        group_ref.update(without_member(group_data, member_email))
+        return jsonify({'success': True, 'message': 'Removed from the group.'})
     except Exception as e:
         return problem(e)
 
@@ -1810,6 +1822,7 @@ def approve_member(group_id, member_email):
         return jsonify({'success': False, 'message': 'Member not found'})
     member['status'] = 'active'
     group_ref.update({'members': group_data['members'], 'updated_at': datetime.now()})
+    tell_people([member_email], f'joined:{group_id}', f"You are in {group_data.get('name')}", 'You can now add and split expenses.')
     return jsonify({'success': True, 'message': f"{member.get('name') or member_email} can now see the group."})
 
 
@@ -1827,7 +1840,7 @@ def update_member_role(group_id):
         if not member_email or not new_role:
             return jsonify({'success': False, 'message': 'Member email and role required'})
         
-        if new_role not in ['admin', 'member', 'viewer']:
+        if new_role not in ['admin', 'member', 'viewer'] or is_guest(member_email):
             return jsonify({'success': False, 'message': 'Invalid role'})
         
         if not db:
@@ -1899,7 +1912,7 @@ def transfer_ownership(group_id):
         members = group_data.get('members', [])
         new_admin_exists = False
         for member in members:
-            if member.get('email') == new_admin_email and member.get('status') != 'pending':
+            if member.get('email') == new_admin_email and member.get('status') != 'pending' and not is_guest(new_admin_email):
                 new_admin_exists = True
                 member['role'] = 'admin'
             elif member.get('email') == user_email:
@@ -2030,7 +2043,7 @@ def join_group():
             return jsonify({'success': False, 'message': 'Too many attempts. Please wait a few minutes.'})
         groups = groups_collection.where(filter=FieldFilter('invite_code', '==', invite_code)).get()
         if not groups:
-            return jsonify({'success': False, 'message': 'Invalid invite code.'})
+            return jsonify({'success': False, 'message': 'No group has that code. Check it and try again.'})
         
         group_doc = groups[0]
         group_data = group_doc.to_dict()
@@ -2058,7 +2071,11 @@ def join_group():
             'updated_at': datetime.now()
         })
         
-        message = 'Joined group successfully!' if auto_approve else 'Join request sent. Waiting for admin approval.'
+        admins = [m.get('email') for m in group_data['members'] if is_group_admin(group_data, m.get('email'))]
+        tell_people(admins, f'join:{group_doc.id}:{user_email}:{time.time():.0f}',
+                    f"{group_data.get('name')}: {user_name} {'joined' if auto_approve else 'wants to join'}",
+                    'Open the group to see everyone.' if auto_approve else 'Open the group and approve them under People.')
+        message = 'You joined the group.' if auto_approve else 'Request sent. A group admin has to approve it.'
         
         return jsonify({
             'success': True,
@@ -2089,19 +2106,298 @@ def leave_group(group_id):
         
         # Admin cannot leave - must transfer ownership first
         if group_data.get('admin_email') == user_email:
-            return jsonify({'success': False, 'message': 'Admin must transfer ownership before leaving'})
+            return jsonify({'success': False, 'message': 'Make someone else the owner first, or delete the group.'})
         
-        # Remove user from members
-        members = [m for m in group_data.get('members', []) if m['email'] != user_email]
-        
-        group_ref.update({
-            **member_list(members),
-            'updated_at': datetime.now()
-        })
-        
+        # Someone still waiting for approval has no expenses, so they can always go
+        if owed_to(user_email, group_id):
+            return jsonify({'success': False, 'message': 'You still owe money or are owed some. Settle it under Balances first.'})
+        group_ref.update(without_member(group_data, user_email))
+
         return jsonify({'success': True, 'message': 'Left group successfully.'})
     except Exception as e:
         return problem(e)
+
+
+# ── Shared expenses ───────────────────────────────────────────────────────────
+
+class GroupProblem(ValueError):
+    """Something the person can fix, with a message for the page."""
+
+
+def group_action(f):
+    """Turn a GroupProblem into its message, and any other error into a plain one."""
+    @wraps(f)
+    def decorated(*args, **kwargs):
+        if not db:
+            return jsonify({'success': False, 'message': 'Database not available.'})
+        try:
+            return f(*args, **kwargs)
+        except GroupProblem as e:
+            return jsonify({'success': False, 'message': str(e)})
+        except Exception as e:
+            return problem(e)
+    return decorated
+
+
+def checked(function, *args):
+    """Run a check from split.py, whose messages are meant for the page."""
+    try:
+        return function(*args)
+    except ValueError as e:
+        raise GroupProblem(str(e))
+
+
+def open_group(group_id, change=False):
+    """Return (reference, group) for an approved member. change=True is for adding or changing expenses."""
+    reference = groups_collection.document(group_id)
+    doc = reference.get()
+    data = doc.to_dict() if doc.exists else None
+    if not data or not is_active_member(data, session['user_email']):
+        raise GroupProblem('This group was not found, or you are not in it.')
+    if change and data.get('is_archived'):
+        raise GroupProblem('This group is put away. Bring it back first.')
+    if change and next(m for m in data['members'] if m.get('email') == session['user_email']).get('role') == 'viewer':
+        raise GroupProblem('You can look at this group, but not change it.')
+    return reference, data
+
+
+def is_guest(email):
+    return str(email or '').startswith(split.GUEST)
+
+
+def active_emails(group):
+    return [m.get('email') for m in group.get('members') or [] if m.get('status') != 'pending']
+
+
+def member_name(group, email):
+    people = [*(group.get('members') or []), *(group.get('past_members') or [])]
+    return next((m.get('name') for m in people if m.get('email') == email and m.get('name')), None) or str(email).split('@')[0]
+
+
+def load_expenses(group_ids):
+    """Return {group id: expenses}, asking for every group at the same time."""
+    if not group_ids:
+        return {}
+    expenses = current_store().collection('group_expenses')  # the threads below have no session to find it with
+
+    def load(group_id):
+        docs = expenses.where(filter=FieldFilter('group_id', '==', group_id)).get()
+        return group_id, [dict(doc.to_dict(), id=doc.id) for doc in docs]
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        return dict(pool.map(load, group_ids))
+
+
+def owed_to(email, group_id):
+    """What the group owes this person in paise. Below zero, they owe."""
+    return split.balances(load_expenses([group_id])[group_id]).get(email, 0)
+
+
+def without_member(group, email):
+    """What to save when someone leaves. Their name is kept, so older expenses still make sense."""
+    gone = [m for m in group.get('past_members') or [] if m.get('email') != email]
+    return {**member_list([m for m in group.get('members') or [] if m.get('email') != email]),
+            'past_members': [*gone, {'email': email, 'name': member_name(group, email)}], 'updated_at': datetime.now()}
+
+
+def tell_people(emails, key, title, text):
+    """Put a group message in people's notifications. It never goes to the person who caused it, or out of the demo."""
+    emails = {e for e in emails if e and e != session['user_email'] and not is_guest(e)}
+    if emails and not is_demo():
+        run_later(deliver_group_message, real_db, sorted(emails), {'key': key, 'title': title, 'text': text, 'url': '/group'})
+
+
+def deliver_group_message(store, emails, alert):
+    """Runs in the background, where there is no session."""
+    for email in emails:
+        try:
+            settings = store.collection('user_settings').document(email).get()
+            if not notifications.preferences(settings.to_dict() if settings.exists else {})['groups']:
+                continue
+            reference = store.collection('notifications').document(email)
+            doc = reference.get()
+            saved = doc.to_dict() if doc.exists else {}
+            new, stored = notifications.add_new([alert], saved)
+            if new:
+                reference.set(stored, merge=True)
+                deliver_alerts(store, email, new, saved.get('devices') or [], False)
+        except Exception as e:
+            print(f"Telling a group member failed: {type(e).__name__}")
+
+
+def can_change(expense, group, email):
+    return email in (expense.get('added_by'), expense.get('paid_by')) or is_group_admin(group, email)
+
+
+def find_expense(group_id, expense_id):
+    reference = current_store().collection('group_expenses').document(expense_id)
+    doc = reference.get()
+    if not doc.exists or doc.to_dict().get('group_id') != group_id:
+        raise GroupProblem('That expense was not found. Someone may have deleted it.')
+    return reference, doc.to_dict()
+
+
+@app.route('/api/group/<group_id>/money', methods=['GET'])
+@login_required
+@group_action
+def group_money(group_id):
+    """The group's shared expenses, what each person is owed, and the payments that settle it."""
+    _, group = open_group(group_id)
+    me, rows = session['user_email'], load_expenses([group_id])[group_id]
+    totals = split.balances(rows)
+    emails = list(dict.fromkeys([*active_emails(group), *[e for e, amount in totals.items() if amount]]))
+    rows.sort(key=lambda r: (r['date'], str(r.get('created_at'))), reverse=True)
+    shown = [{**{key: r.get(key) for key in ('id', 'kind', 'name', 'amount', 'category', 'date', 'paid_by', 'split_by', 'split', 'added_by')},
+              # Which of their own entries it came from is nobody else's business
+              'entry_id': r.get('entry_id') if r.get('added_by') == me else None, 'can_change': can_change(r, group, me)} for r in rows]
+    people = {e for r in rows for e in [r['paid_by'], r.get('added_by'), *[s['email'] for s in r.get('split') or []]]} | set(emails)
+    return jsonify({'success': True, 'expenses': shown, 'names': {e: member_name(group, e) for e in people if e},
+                    'balances': [{'email': e, 'amount': totals.get(e, 0) / 100} for e in emails],
+                    'repayments': split.repayments(totals)})
+
+
+@app.route('/api/group/<group_id>/expenses', methods=['POST'])
+@login_required
+@group_action
+def add_expense(group_id):
+    _, group = open_group(group_id, change=True)
+    data, me = request.get_json(silent=True) or {}, session['user_email']
+    expense = checked(split.clean_expense, data, active_emails(group))
+    if data.get('entry_id'):
+        expense['entry_id'] = str(data['entry_id'])[:60]
+    added = current_store().collection('group_expenses').add(
+        dict(expense, group_id=group_id, added_by=me, created_at=datetime.now(ledger.IST)))[1]
+    name, payer, exact = member_name(group, me), member_name(group, expense['paid_by']), notifications.rupees_exact
+    for share in expense['split']:
+        tell_people([share['email']], f'group:{added.id}', f"{group.get('name')}: {expense['name']}",
+                    f"{name} added {exact(expense['amount'])}, paid by {payer}. Your share is {exact(share['amount'])}.")
+    return jsonify({'success': True, 'id': added.id, 'message': 'Expense added.'})
+
+
+@app.route('/api/group/<group_id>/expenses/<expense_id>', methods=['PUT', 'DELETE'])
+@login_required
+@group_action
+def change_expense(group_id, expense_id):
+    _, group = open_group(group_id, change=True)
+    reference, old = find_expense(group_id, expense_id)
+    if not can_change(old, group, session['user_email']):
+        raise GroupProblem('Only the person who added it, the person who paid, or a group admin can change this.')
+    if request.method == 'DELETE':
+        reference.delete()
+        return jsonify({'success': True, 'message': 'Deleted. The balances are updated.'})
+    if old.get('kind') != 'expense':
+        raise GroupProblem('Delete this record and add it again.')
+    # Someone who has left can stay in an expense they were already part of
+    allowed = {*active_emails(group), old['paid_by'], *[s['email'] for s in old.get('split') or []]}
+    new = checked(split.clean_expense, request.get_json(silent=True) or {}, allowed)
+    reference.update(dict(new, updated_at=datetime.now(ledger.IST)))
+    return jsonify({'success': True, 'message': 'Expense updated.'})
+
+
+@app.route('/api/group/<group_id>/repaid', methods=['POST'])
+@login_required
+@group_action
+def add_repayment(group_id):
+    """Record that one person paid another back. No money moves here."""
+    _, group = open_group(group_id, change=True)
+    data, me = request.get_json(silent=True) or {}, session['user_email']
+    allowed = {*active_emails(group), *[m.get('email') for m in group.get('past_members') or []]}
+    record = checked(split.clean_repayment, data, allowed)
+    giver, receiver = record['paid_by'], record['split'][0]['email']
+    if me not in (giver, receiver) and not is_group_admin(group, me):
+        raise GroupProblem('Only the two people, or a group admin, can record this.')
+    added = current_store().collection('group_expenses').add(
+        dict(record, group_id=group_id, added_by=me, created_at=datetime.now(ledger.IST)))[1]
+    tell_people([giver, receiver], f'group:{added.id}', f"{group.get('name')}: paid back",
+                f"{member_name(group, me)} noted that {member_name(group, giver)} paid {member_name(group, receiver)} "
+                f"{notifications.rupees_exact(record['amount'])}.")
+    return jsonify({'success': True, 'id': added.id, 'message': 'Noted. The balances are updated.'})
+
+
+@app.route('/api/group/<group_id>/remind', methods=['POST'])
+@login_required
+@group_action
+def remind_member(group_id):
+    """Remind someone who owes you. The amount is worked out here, never taken from the page."""
+    _, group = open_group(group_id)
+    to, me = (request.get_json(silent=True) or {}).get('email'), session['user_email']
+    payments = split.repayments(split.balances(load_expenses([group_id])[group_id]))
+    owed = next((r['amount'] for r in payments if r['from'] == to and r['to'] == me), 0)
+    if not owed or to not in active_emails(group):
+        raise GroupProblem('This person does not owe you anything now.')
+    if is_guest(to):
+        raise GroupProblem('They are not using the app. Send them a message instead.')
+    if is_demo():
+        raise GroupProblem('The demo does not send reminders to anyone.')
+    if too_many('remind', f'{group_id}:{me}:{to}', 1, 60 * 24):
+        raise GroupProblem('You already reminded them today.')
+    tell_people([to], f'remind:{group_id}:{me}:{time.time():.0f}', f"{group.get('name')}: a small reminder",
+                f"You owe {member_name(group, me)} {notifications.rupees_exact(owed)}. After you pay, mark it as paid in the group.")
+    return jsonify({'success': True, 'message': f'{member_name(group, to)} will see a reminder in the app.'})
+
+
+@app.route('/api/group/<group_id>/guests', methods=['POST'])
+@login_required
+@group_action
+def add_guest(group_id):
+    """Add someone by name only, so a bill can be split with a person who does not use the app."""
+    reference, group = open_group(group_id, change=True)
+    name = ' '.join(str((request.get_json(silent=True) or {}).get('name') or '').split())[:80]
+    if not name:
+        raise GroupProblem('Type a name.')
+    if len(group['members']) >= split.MAX_PEOPLE:
+        raise GroupProblem(f'A group can have up to {split.MAX_PEOPLE} people.')
+    if any((m.get('name') or '').lower() == name.lower() for m in group['members']):
+        raise GroupProblem(f'{name} is already in this group. Add a last name or a letter.')
+    guest = {'email': split.GUEST + secrets.token_hex(6), 'name': name, 'role': 'guest', 'status': 'active', 'joined_at': datetime.now()}
+    reference.update({**member_list([*group['members'], guest]), 'updated_at': datetime.now()})
+    return jsonify({'success': True, 'email': guest['email'], 'message': f'{name} is added. You can split with them now.'})
+
+
+@app.route('/api/group/<group_id>/guests/<guest>/link', methods=['POST'])
+@login_required
+@group_action
+def link_guest(group_id, guest):
+    """Give a guest's expenses to their new account, so nobody is in the group twice."""
+    reference, group = open_group(group_id, change=True)
+    to = (request.get_json(silent=True) or {}).get('email')
+    if not is_group_admin(group, session['user_email']):
+        raise GroupProblem('Only admins can do this.')
+    if not is_guest(guest) or guest not in active_emails(group) or is_guest(to) or to not in active_emails(group):
+        raise GroupProblem('Choose someone who has joined with their own account.')
+    expenses = current_store().collection('group_expenses')
+    for expense in load_expenses([group_id])[group_id]:
+        if guest in (expense['paid_by'], *[s['email'] for s in expense.get('split') or []]):
+            changed = split.replace_person(expense, guest, to)
+            expenses.document(expense['id']).update({key: changed[key] for key in ('paid_by', 'split', 'split_by')})
+    # Last, so a failure above leaves the guest there to try again
+    reference.update({**member_list([m for m in group['members'] if m.get('email') != guest]), 'updated_at': datetime.now()})
+    return jsonify({'success': True, 'message': f'Their expenses now belong to {member_name(group, to)}.'})
+
+
+@app.route('/api/group/<group_id>/share-entries', methods=['PUT'])
+@login_required
+@group_action
+def share_entries(group_id):
+    """Each person decides for themselves if the group may see all their own entries. It starts switched off."""
+    reference, group = open_group(group_id)
+    share = (request.get_json(silent=True) or {}).get('on') is True
+    for member in group['members']:
+        if member.get('email') == session['user_email']:
+            member['shares_entries'] = share
+    reference.update({'members': group['members'], 'updated_at': datetime.now()})
+    return jsonify({'success': True, 'message': 'This group can now see all your entries.' if share else 'Your own entries are private again.'})
+
+
+@app.route('/join/<code>')
+def join_link(code):
+    """An invite link. It only fills in the code: the person still presses Join."""
+    code = ''.join(c for c in code.upper() if c.isascii() and c.isalnum())[:8]
+    if 'user_email' in session and not is_demo():
+        return redirect(url_for('group', join=code))
+    response = redirect(url_for('auth_page'))
+    response.set_cookie('join', code, max_age=24 * 3600, httponly=True, samesite='Lax', secure=bool(os.getenv('RENDER')))
+    return response
 
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -2478,7 +2774,7 @@ GROUP_FIELDS = ('id', 'name', 'amount', 'payment_type', 'payee_type', 'date', 't
 @app.route('/api/group-analytics/<group_id>', methods=['GET'])
 @login_required
 def group_analytics_detail(group_id):
-    """Every member's entries, for the group page to add up"""
+    """All entries of the members who chose to share them with this group"""
     try:
         user_email = session.get('user_email')
         
@@ -2498,7 +2794,7 @@ def group_analytics_detail(group_id):
         if not is_active_member(group_data, user_email):
             return jsonify({'success': False, 'message': 'Not a member of this group'})
         
-        emails = [m.get('email') for m in group_data.get('members', []) if m.get('status') != 'pending']
+        emails = [m.get('email') for m in group_data.get('members', []) if m.get('status') != 'pending' and m.get('shares_entries') is True]
         entries = [dict(t, submitted_by=email) for email, rows in load_entries(emails).items() for t in rows]
         # Only what the page shows: a UTR identifies a bank transfer, so members do not get each other's
         return jsonify({'success': True, 'transactions': [{key: t[key] for key in GROUP_FIELDS} for t in entries]})

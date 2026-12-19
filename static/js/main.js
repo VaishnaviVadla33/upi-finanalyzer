@@ -137,6 +137,8 @@ function toast(message, bad = false) {
 
 // ── Dialogs ─────────────────────────────────────────────────────────────────
 function openDialog(title, content, wide = false) {
+    // A browser may remove a closed one late, and two with the same fields would mix up
+    document.querySelectorAll('dialog:not([open])').forEach(old => old.remove());
     const dialog = document.createElement('dialog');
     if (wide) dialog.className = 'wide';
     dialog.setAttribute('aria-label', title);
@@ -197,8 +199,8 @@ function monthChart(target, rows) {
 }
 
 // rows: [[label, value]]
-function barList(target, rows, total = sum(rows, r => r[1])) {
-    rows = [...rows].sort((a, b) => b[1] - a[1]);
+function barList(target, rows, total = sum(rows, r => r[1]), keepOrder = false) {
+    if (!keepOrder) rows = [...rows].sort((a, b) => b[1] - a[1]);
     const top = Math.max(...rows.map(r => r[1]));
     fill(target, rows.length ? html`<ul class="bars" style="--bar:var(--out)">${rows.map(([label, value]) => html`<li data-tip="${label}\n${money(value)}\n${Math.round(value / total * 100)}% of spending">
         <span class="name">${label}</span><b class="num">${money(value)}</b><span class="track"><i style="width:${value / top * 100}%"></i></span></li>`)}</ul>`

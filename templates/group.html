@@ -3,164 +3,400 @@
 
 {% block content %}
 <header class="page-head">
-    <div><h1>Groups</h1><p>Everyone approved in a group sees all entries its members add.</p></div>
-    <div class="row"><button class="btn" type="button" id="join">Join with a code</button><button class="btn main" type="button" id="create">Create a group</button></div>
+    <div><h1>Groups</h1><p id="overall">Split bills with friends, family or flatmates.</p></div>
+    <div class="row"><button class="btn small" type="button" id="join">Join with a code</button><button class="btn small" type="button" id="create">Create a group</button></div>
 </header>
 
 <div class="stack">
-    <div class="pick" id="groups"></div>
-    <section class="sheet empty" id="noGroups" hidden><h3>No groups yet</h3>
-        <p>Create one and share its code, or join with a code someone gave you.</p></section>
-
-    <section class="sheet" id="group" hidden>
-        <div class="sheet-head"><div><h2 id="groupName"></h2><p class="soft" id="groupAbout"></p></div></div>
-        <div class="subtabs" role="tablist" id="tabs">
-            <button role="tab" type="button" data-tab="spending">Spending</button>
-            <button role="tab" type="button" data-tab="entries">Entries</button>
-            <button role="tab" type="button" data-tab="members">Members</button>
-            <button role="tab" type="button" data-tab="invite">Invite</button>
-            <button role="tab" type="button" data-tab="manage" id="manageTab">Manage</button>
-        </div>
-        <div id="dates" class="form-grid" style="margin-bottom:1.25rem">
-            <div class="field"><label for="quick">Show</label><select id="quick">
-                <option value="month">This month</option><option value="90" selected>Last 3 months</option><option value="year">This year</option><option value="all">Everything</option><option value="custom">Dates I choose</option></select></div>
-            <div class="field" data-custom hidden><label for="from">From</label><input type="date" id="from"></div>
-            <div class="field" data-custom hidden><label for="to">To</label><input type="date" id="to"></div>
-        </div>
-        <div id="panel" role="tabpanel"></div>
+    <section class="sheet" id="noGroups" hidden>
+        <h2>Share a bill in three steps</h2><br>
+        <ol class="steps"><li><h3>Create a group</h3><p class="soft">For a flat, a trip, a team or your family.</p></li>
+            <li><h3>Add people</h3><p class="soft">Send a link, or just type a name. They do not need the app.</p></li>
+            <li><h3>Add what was paid</h3><p class="soft">The app works out who owes whom.</p></li></ol><br>
+        <div class="pay-buttons"><button class="btn main" type="button" data-create>Create a group</button></div>
     </section>
+    <div class="pick" id="groups" hidden></div>
+
+    <section class="hero group-top" id="top" hidden>
+        <div class="hero-top"><h2 id="groupName"></h2><button class="btn small" type="button" id="manage" hidden>{{ ui.icon('settings') }} Manage</button></div>
+        <p id="groupAbout"></p>
+        <p class="owed-label" id="owedLabel"></p>
+        <p class="balance" id="owed"></p>
+        <div class="hero-actions"><button class="btn main" type="button" id="add">{{ ui.icon('add') }} Add expense</button>
+            <button class="btn" type="button" id="invite">{{ ui.icon('people') }} Add people</button></div>
+    </section>
+
+    <nav class="place-tabs" id="tabs" aria-label="In this group" hidden>
+        <button type="button" data-tab="expenses">Expenses</button><button type="button" data-tab="balances">Balances</button>
+        <button type="button" data-tab="charts">Charts</button><button type="button" data-tab="people">People</button>
+    </nav>
+    <section class="sheet" id="panel" hidden></section>
 </div>
 {% endblock %}
 
 {% block scripts %}
+<script src="{{ url_for('static', filename='js/qr.js') }}"></script>
 <script>
 const TYPES = ['Family', 'Friends', 'Roommates', 'Trip', 'Project', 'Other'];
 const COLOURS = [['#1b2a6b', 'Navy'], ['#00754e', 'Green'], ['#a93f0d', 'Rust'], ['#7a2a7e', 'Purple'], ['#8a6100', 'Gold']];
-let groups = [], group = null, entries = [], tab = 'spending';
+let groups = [], group = null, book = null, tab = 'expenses';
 
+const isGuest = email => email.startsWith('guest:');
 const myRole = () => group.admin_email === ME ? 'owner' : group.members.find(m => m.email === ME)?.role || 'member';
 const isAdmin = () => ['owner', 'admin'].includes(myRole());
-const nameOf = email => group.members.find(m => m.email === email)?.name || email;
+const canAdd = () => myRole() !== 'viewer';
+const active = () => group.members.filter(m => m.status !== 'pending');
+const nameOf = email => book?.names[email] || group.members.find(m => m.email === email)?.name || email.split('@')[0];
+const who = email => email === ME ? 'You' : nameOf(email);
+const whom = email => email === ME ? 'you' : nameOf(email);
 const tint = colour => /^#[0-9a-f]{6}$/i.test(colour || '') ? colour : '#1b2a6b';
-const initial = (name, colour) => html`<span class="initial" style="--tint:${tint(colour)}">${(name || '?')[0].toUpperCase()}</span>`;
+const initial = (name, colour) => html`<span class="initial" style="--tint:${tint(colour)}" aria-hidden="true">${([...(name || '?')][0] || '?').toUpperCase()}</span>`;
 const groupUrl = (path = '') => `/api/group/${encodeURIComponent(group.id)}${path}`;
+const toPaise = value => Math.round((Number(value) || 0) * 100);
+const owedText = amount => amount > 0 ? `You get ${money(amount)}` : amount < 0 ? `You owe ${money(-amount)}` : 'All settled';
 
 // ── List ──
 async function loadGroups(openId) {
     const result = await api('/api/groups');
     if (!result.success) return toast(result.message || 'Could not load your groups.', true);
     groups = result.groups;
-    const open = groups.filter(g => !g.waiting && !g.archived);
+    const open = groups.filter(g => !g.waiting && !g.archived), owed = sum(open, g => toPaise(g.owed)) / 100;
     byId('noGroups').hidden = groups.length > 0;
+    byId('overall').textContent = open.length > 1 ? `In all groups together: ${owed ? owedText(owed).toLowerCase() : 'all settled'}.` : 'Split bills with friends, family or flatmates.';
     const next = open.find(g => g.id === openId) || open[0];
-    if (next) await openGroup(next.id);
-    else { group = null; byId('group').hidden = true; drawList(); }
+    if (next) return openGroup(next.id);
+    group = null;
+    ['top', 'tabs', 'panel'].forEach(id => { byId(id).hidden = true; });
+    drawList();
 }
 function drawList() {
+    byId('groups').hidden = groups.length < 2 && groups[0]?.id === group?.id;  // one group needs no choosing
     fill('groups', groups.map(g => html`<button type="button" data-group="${g.id}" aria-pressed="${g.id === group?.id}">${initial(g.name, g.color)}
-        <span><b>${g.name}</b><small>${g.waiting ? 'Waiting for approval' : g.archived ? 'Put away. Press to bring back' : plural(g.members.filter(m => m.status !== 'pending').length, 'member')}</small></span></button>`));
+        <span><b>${g.name}</b><small class="${g.owed > 0 ? 'in' : g.owed < 0 ? 'out' : ''}">${g.waiting ? 'Waiting for approval' : g.archived ? 'Put away. Press to bring back' : owedText(g.owed)}</small></span></button>`));
 }
 byId('groups').addEventListener('click', async event => {
     const button = event.target.closest('[data-group]');
     const picked = groups.find(g => g.id === button?.dataset.group);
     if (!picked) return;
-    if (picked.waiting) return toast('The group owner has not approved you yet.', true);
+    if (picked.waiting) return toast('A group admin has not approved you yet.', true);
     if (picked.archived) {
         const result = await send(button, `/api/group/${encodeURIComponent(picked.id)}/archive`, 'POST', { archive: false });
         return result.success && loadGroups(picked.id);
     }
+    tab = 'expenses';
     openGroup(picked.id);
 });
 
 async function openGroup(id) {
-    const [detail, spending] = await Promise.all([api(`/api/group/${encodeURIComponent(id)}`), api(`/api/group-analytics/${encodeURIComponent(id)}`)]);
-    if (!detail.success) return toast(detail.message || 'Could not open that group.', true);
+    const [detail, sums] = await Promise.all([api(`/api/group/${encodeURIComponent(id)}`), api(`/api/group/${encodeURIComponent(id)}/money`)]);
+    if (!detail.success || !sums.success) return toast(detail.success ? sums.message : detail.message, true);
     group = detail.data;
-    entries = (spending.transactions || []).map(t => ({ ...t, amount: Number(t.amount) || 0, payee_type: t.payee_type || 'Other', name: t.name || 'Unknown', who: nameOf(t.submitted_by) }))
-        .sort((a, b) => `${b.date}${b.time}`.localeCompare(`${a.date}${a.time}`));
-    byId('group').hidden = false;
+    book = sums;
+    const mine = book.balances.find(b => b.email === ME)?.amount || 0, listed = groups.find(g => g.id === id);
+    if (listed) Object.assign(listed, { owed: mine, name: group.name, color: group.color });
+    const waiting = group.members.filter(m => m.status === 'pending').length;
+    ['top', 'tabs', 'panel'].forEach(part => { byId(part).hidden = false; });
     byId('groupName').textContent = group.name;
-    byId('groupAbout').textContent = [group.type, group.description].filter(Boolean).join('. ');
-    byId('manageTab').hidden = !isAdmin();
-    if (tab === 'manage' && !isAdmin()) tab = 'spending';
+    byId('groupAbout').textContent = [plural(active().length, 'person', 'people'), group.description || group.type].filter(Boolean).join(' · ');
+    byId('owedLabel').textContent = mine > 0 ? 'You get back' : mine < 0 ? 'You owe' : book.expenses.length ? 'Nothing to pay or get' : 'No expenses yet';
+    byId('owed').textContent = mine ? money(Math.abs(mine)) : book.expenses.length ? 'All settled' : '₹0';
+    byId('manage').hidden = !isAdmin();
+    byId('add').hidden = byId('invite').hidden = !canAdd();
+    document.querySelector('[data-tab=people]').textContent = isAdmin() && waiting ? `People (${waiting})` : 'People';
     drawList();
     show();
 }
+const reload = () => openGroup(group.id);
 
 // ── Tabs ──
-byId('tabs').addEventListener('click', event => {
-    if (event.target.dataset.tab) { tab = event.target.dataset.tab; show(); }
-});
+byId('tabs').onclick = event => {
+    const chosen = event.target.closest('[data-tab]')?.dataset.tab;
+    if (chosen) { tab = chosen; show(); }
+};
 function show() {
-    document.querySelectorAll('[data-tab]').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === tab));
-    byId('dates').hidden = !['spending', 'entries'].includes(tab);
-    ({ spending: showSpending, entries: showEntries, members: showMembers, invite: showInvite, manage: showManage })[tab]();
+    document.querySelectorAll('[data-tab]').forEach(b => { if (b.dataset.tab === tab) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current'); });
+    ({ expenses: showExpenses, balances: showBalances, charts: showCharts, people: showPeople })[tab]();
 }
 
-function setDates() {
-    const choice = byId('quick').value, today = new Date();
-    document.querySelectorAll('[data-custom]').forEach(field => { field.hidden = choice !== 'custom'; });
-    if (choice === 'custom') return;
-    if (choice === 'custom') return;
-    const start = { month: new Date(today.getFullYear(), today.getMonth(), 1), 90: new Date(today.getFullYear(), today.getMonth() - 2, 1), year: new Date(today.getFullYear(), 0, 1) }[choice];
-    byId('from').value = start ? isoDay(start) : '';
-    byId('to').value = start ? isoDay(today) : '';
+// ── Expenses ──
+const shareOf = (expense, email) => (expense.split || []).find(s => s.email === email)?.amount || 0;
+/** What one expense means for the person looking at it. */
+function myPart(e) {
+    const share = shareOf(e, ME);
+    if (e.kind === 'repaid') return e.paid_by === ME ? ['You paid', e.amount, ''] : share ? ['You got', e.amount, ''] : ['', 0, ''];
+    if (e.paid_by === ME) return toPaise(e.amount) > toPaise(share) ? ['You get', (toPaise(e.amount) - toPaise(share)) / 100, 'in'] : ['Only yours', 0, ''];
+    return share ? ['You owe', share, 'out'] : ['Not yours', 0, ''];
 }
-byId('quick').onchange = () => { setDates(); show(); };
-['from', 'to'].forEach(id => byId(id).onchange = () => { byId('quick').value = 'custom'; show(); });
-const inDates = () => entries.filter(t => (!byId('from').value || t.date >= byId('from').value) && (!byId('to').value || t.date <= byId('to').value));
+let shownRows = 40;
+function showExpenses() {
+    const rows = book.expenses;
+    if (!rows.length) return fill('panel', active().length < 2
+        ? html`<div class="empty"><h3>Who shares with you?</h3><p>Add people first. A name is enough, they do not need the app.</p><button class="btn main" type="button" data-open="invite">Add people</button></div>`
+        : html`<div class="empty"><h3>No expenses yet</h3><p>Add something one of you paid for, and the app works out who owes whom.</p>${canAdd() ? html`<button class="btn main" type="button" data-open="add">Add expense</button>` : ''}</div>`);
+    let month = '';
+    fill('panel', html`<div class="sheet-head"><h2>Expenses</h2><button class="btn small" type="button" data-open="csv">${icon('download')} Download</button></div>
+        <ul class="split-list">${rows.slice(0, shownRows).map(e => {
+            const [label, amount, tone] = myPart(e), heading = e.date.slice(0, 7) === month ? '' : html`<li class="split-month">${monthName(month = e.date.slice(0, 7), true)}</li>`;
+            return html`${heading}<li><button type="button" data-expense="${e.id}"><span class="leaf" aria-hidden="true"><small>${monthName(e.date.slice(0, 7))}</small><b>${Number(e.date.slice(8))}</b></span>
+                <span class="split-what"><b>${e.kind === 'repaid' ? `${who(e.paid_by)} paid ${whom(e.split[0].email)} back` : e.name}</b>
+                    <small>${e.kind === 'repaid' ? 'Settled up' : `${who(e.paid_by)} paid ${money(e.amount)}`}</small></span>
+                <span class="split-mine ${tone}"><small>${label}</small>${amount ? html`<b>${money(amount)}</b>` : ''}</span></button></li>`;
+        })}</ul>${rows.length > shownRows ? html`<button class="btn small" type="button" data-open="more">Show more</button>` : ''}`);
+}
+byId('panel').addEventListener('click', event => {
+    const open = event.target.closest('[data-open]')?.dataset.open, id = event.target.closest('[data-expense]')?.dataset.expense;
+    if (id) showExpense(book.expenses.find(e => e.id === id));
+    if (open === 'add') askExpense();
+    if (open === 'invite') askPeople();
+    if (open === 'more') { shownRows += 40; showExpenses(); }
+    if (open === 'csv') downloadCsv(`${group.name}-${isoDay(new Date())}.csv`, ['Date', 'What', 'Category', 'Amount', 'Paid by', ...Object.values(book.names).map(n => `${n}: share`)],
+        book.expenses.map(e => [e.date, e.kind === 'repaid' ? `Paid back to ${nameOf(e.split[0].email)}` : e.name, e.kind === 'repaid' ? '' : categoryLabel(e.category), e.amount, nameOf(e.paid_by),
+            ...Object.keys(book.names).map(email => shareOf(e, email) || '')]));
+});
+function showExpense(e) {
+    const repaid = e.kind === 'repaid';
+    const dialog = openDialog(repaid ? 'Paid back' : e.name, html`<p><b class="num split-total">${money(e.amount)}</b><br><span class="soft">${who(e.paid_by)} paid${repaid ? ` ${whom(e.split[0].email)}` : ''}, ${dayName(e.date)}${repaid ? '' : `, ${categoryLabel(e.category)}`}</span></p>
+        ${repaid ? '' : html`<br><h3>Shares</h3><dl class="facts">${e.split.map(s => html`<div><dt>${who(s.email)}${e.split_by === 'parts' ? ` (${plural(s.part, 'part')})` : ''}</dt><dd>${money(s.amount)}</dd></div>`)}</dl>`}
+        <p class="soft small">Added by ${whom(e.added_by)}.${e.can_change ? '' : ' Only they, the person who paid, or a group admin can change it.'}</p>
+        <div class="dialog-foot">${e.can_change ? html`<button class="btn danger" type="button" data-delete>Delete</button>` : ''}
+            ${repaid || !canAdd() ? '' : html`<button class="btn" type="button" data-again>Add again today</button>`}
+            ${e.can_change && !repaid ? html`<button class="btn main" type="button" data-edit>Edit</button>` : ''}</div>`);
+    dialog.onclick = async event => {
+        if (event.target.closest('[data-edit]')) { dialog.close(); askExpense(e, true); }
+        if (event.target.closest('[data-again]')) { dialog.close(); askExpense({ ...e, date: isoDay(new Date()) }); }
+        const button = event.target.closest('[data-delete]');
+        if (!button || !await ask('Delete this?', 'It is removed for everyone in the group, and the balances change.', 'Delete')) return;
+        if ((await send(button, groupUrl(`/expenses/${encodeURIComponent(e.id)}`), 'DELETE')).success) { dialog.close(); reload(); }
+    };
+}
 
-function showSpending() {
-    const rows = inDates(), out = rows.filter(isOut), total = sum(out);
-    if (!rows.length) return fill('panel', html`<div class="empty"><h3>No entries in these dates</h3><p>Entries appear when members add receipts to their own account.</p></div>`);
-    const people = group.members.filter(m => m.status !== 'pending').map(m => [m.name || m.email, sum(out.filter(t => t.submitted_by === m.email))]);
-    const share = total / people.length;
-    fill('panel', html`<dl class="facts"><div><dt>Spent together</dt><dd class="out">${money(total)}</dd></div><div><dt>Received together</dt><dd class="in">${money(sum(rows.filter(t => !isOut(t))))}</dd></div></dl><br>
-        <div class="cols half">
-            <section><h3>By person</h3><br><div id="byPerson"></div></section>
+/** The same way of dividing as split.py: whole paise, and the few left over go one each to the first people. */
+function divide(total, parts) {
+    const whole = sum(parts, p => p), shares = parts.map(p => whole ? Math.floor(total * p / whole) : 0);
+    let left = whole ? total - sum(shares, s => s) : 0;
+    parts.forEach((p, i) => { if (left && p) { shares[i]++; left--; } });
+    return shares;
+}
+/** Add or edit an expense. old fills the form; editing is false when it is only a starting point. */
+function askExpense(old = null, editing = false) {
+    const past = old ? [old.paid_by, ...old.split.map(s => s.email)].filter(email => !active().some(m => m.email === email)) : [];
+    const people = [...active().map(m => m.email), ...(editing ? new Set(past) : [])].sort((a, b) => (b === ME) - (a === ME));
+    const has = email => !old || old.split.some(s => s.email === email), today = isoDay(new Date());
+    let way = old?.split_by || 'equal', entryId = null;
+    const dialog = openDialog(editing ? 'Edit expense' : 'Add expense', html`<form class="form" id="expense">
+        ${editing ? '' : html`<button class="btn small" type="button" id="fromEntries">${icon('list')} Choose from my entries</button>`}
+        <div class="field"><label for="eName">What was it for?</label><input id="eName" maxlength="120" required placeholder="Pizza, rent, cab" value="${old?.name}"></div>
+        <div class="form-grid"><div class="field"><label for="eAmount">Amount (₹)</label><input id="eAmount" type="number" min="0.01" step="0.01" inputmode="decimal" required value="${old?.amount}"></div>
+            <div class="field"><label for="ePayer">Who paid?</label><select id="ePayer">${people.map(email => option(email, who(email), old && people.includes(old.paid_by) ? old.paid_by : ME))}</select></div></div>
+        <div class="form-grid"><div class="field"><label for="eDate">Date</label><input id="eDate" type="date" required value="${old?.date || today}" max="${today}"></div>
+            <div class="field"><label for="eCategory">Category</label><select id="eCategory">${categoryOptions(old?.category || 'Food')}</select></div></div>
+        <fieldset><legend>Split between</legend>
+            <div class="place-tabs" id="ways"><button type="button" data-way="equal">Equally</button><button type="button" data-way="amounts">By amount</button><button type="button" data-way="parts">By parts</button></div>
+            <p class="soft small" id="wayHelp"></p>
+            <ul class="share-list" id="shares">${people.map((email, i) => {
+                const share = old?.split.find(s => s.email === email);
+                return html`<li data-email="${email}"><label class="check"><input type="checkbox" ${has(email) ? new Markup('checked') : ''}><span>${who(email)}</span></label>
+                    <input type="number" min="0" step="0.01" inputmode="decimal" data-amount aria-label="Share of ${nameOf(email)} in rupees" value="${old?.split_by === 'amounts' ? share?.amount : ''}">
+                    <input type="number" min="0" max="100" step="1" inputmode="numeric" data-part aria-label="Parts for ${nameOf(email)}" value="${old?.split_by === 'parts' ? share?.part || 0 : 1}"><b class="num"></b></li>`;
+            })}</ul>
+            <p id="left" role="status"></p></fieldset>
+        ${editing ? '' : html`<label class="check" id="alsoRow"><input type="checkbox" id="also"><span>Also add it to my own entries<br><small class="soft">Not needed if you add this payment’s receipt.</small></span></label>`}
+        <div class="dialog-foot"><button class="btn" type="button" data-close>Cancel</button><button class="btn main" type="submit">${editing ? 'Save changes' : 'Add expense'}</button></div></form>`);
+    const rows = [...dialog.querySelectorAll('#shares li')], box = row => row.querySelector('[type=checkbox]'), field = (row, name) => row.querySelector(`[data-${name}]`);
+    const HELP = { equal: 'Untick anyone who was not part of it.', amounts: 'Type what each person should pay.', parts: 'For example, 2 parts for a couple and 1 for everyone else.' };
+    /** Work out and show every share. Returns what to send, or null when it does not add up. */
+    const work = () => {
+        const total = toPaise(byId('eAmount').value);
+        const shares = way === 'amounts' ? rows.map(row => toPaise(field(row, 'amount').value))
+            : divide(total, rows.map(row => way === 'equal' ? Number(box(row).checked) : Math.max(0, Math.floor(Number(field(row, 'part').value) || 0))));
+        dialog.querySelectorAll('[data-way]').forEach(b => { if (b.dataset.way === way) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current'); });
+        byId('wayHelp').textContent = HELP[way];
+        rows.forEach((row, i) => {
+            box(row).hidden = way !== 'equal';
+            field(row, 'amount').hidden = way !== 'amounts';
+            field(row, 'part').hidden = way !== 'parts';
+            row.querySelector('b').hidden = way === 'amounts';
+            row.querySelector('b').textContent = money(shares[i] / 100);
+        });
+        const left = total - sum(shares, s => s), ok = total > 0 && left === 0;
+        byId('left').className = ok || !total ? 'soft small' : 'small out';
+        byId('left').textContent = !total ? 'Type the amount to see each share.' : left === total && way !== 'amounts' ? 'Choose at least one person.'
+            : left ? `${money(Math.abs(left) / 100)} ${left > 0 ? 'still to share out' : 'too much'}` : 'It adds up.';
+        if (byId('alsoRow')) byId('alsoRow').hidden = byId('ePayer').value !== ME || Boolean(entryId);
+        return ok ? rows.map((row, i) => ({ email: row.dataset.email, value: way === 'amounts' ? shares[i] / 100 : way === 'parts' ? Math.floor(Number(field(row, 'part').value) || 0) : 1, share: shares[i], on: box(row).checked }))
+            .filter(p => way === 'equal' ? p.on : p.value > 0).map(({ email, value }) => ({ email, value })) : null;
+    };
+    byId('ways').onclick = event => { if (event.target.dataset.way) { way = event.target.dataset.way; work(); } };
+    dialog.addEventListener('input', work);
+    work();
+    if (!old) byId('eName').focus();
+    if (byId('fromEntries')) byId('fromEntries').onclick = () => pickEntry(entry => {
+        entryId = entry.id;
+        byId('eName').value = entry.name;
+        byId('eAmount').value = entry.amount;
+        byId('eDate').value = entry.date;
+        byId('eCategory').value = entry.payee_type;
+        byId('ePayer').value = ME;
+        work();
+    });
+    dialog.querySelector('form').onsubmit = async event => {
+        event.preventDefault();
+        const split = work();
+        if (!split) return toast(byId('left').textContent, true);
+        const expense = { name: byId('eName').value, amount: Number(byId('eAmount').value), paid_by: byId('ePayer').value, date: byId('eDate').value, category: byId('eCategory').value, split_by: way, people: split, entry_id: entryId };
+        const also = byId('also')?.checked && expense.paid_by === ME && !entryId;
+        const result = await send(event.submitter, groupUrl(editing ? `/expenses/${encodeURIComponent(old.id)}` : '/expenses'), editing ? 'PUT' : 'POST', expense);
+        if (!result.success) return;
+        dialog.close();
+        if (also) await addToMine(expense.name, expense.amount, 'debit', expense.date, expense.category);
+        tab = 'expenses';
+        reload();
+    };
+}
+/** Save the same payment in this person's own entries. One that is already there is left alone. */
+async function addToMine(name, amount, payment_type, date, payee_type) {
+    const result = await api('/api/save-transaction', 'POST', { name, amount, payment_type, payee_type, date, time: new Date().toTimeString().slice(0, 5) });
+    toast(result.success ? 'Also added to your entries.' : result.duplicates ? 'It was already in your entries, so it was not added twice.' : result.message, !result.success && !result.duplicates);
+}
+async function pickEntry(use) {
+    const result = await api('/api/transactions');
+    if (!result.success) return toast(result.message || 'Could not load your entries.', true);
+    const shared = new Set(book.expenses.map(e => e.entry_id).filter(Boolean));
+    const rows = result.transactions.filter(t => isOut(t) && !shared.has(t.id)).sort((a, b) => `${b.date}${b.time}`.localeCompare(`${a.date}${a.time}`)).slice(0, 30);
+    const dialog = openDialog('Choose a payment', rows.length ? html`<p class="soft small">Your latest payments. Only the one you choose is shared with the group.</p><ul class="split-list">${rows.map((t, i) => html`<li><button type="button" data-pick="${i}">
+            <span class="split-what"><b>${t.name}</b><small>${dayName(t.date)}${t.time ? `, ${clock(t.time)}` : ''}</small></span><span class="split-mine"><b>${money(t.amount)}</b></span></button></li>`)}</ul>`
+        : html`<p>You have no payments to share yet. Type the expense in instead.</p>`);
+    dialog.addEventListener('click', event => {
+        const button = event.target.closest('[data-pick]');
+        if (button) { use(rows[button.dataset.pick]); dialog.close(); }
+    });
+}
+
+// ── Balances ──
+function showBalances() {
+    const pay = book.repayments, most = Math.max(...book.balances.map(b => Math.abs(b.amount)), 1);
+    fill('panel', html`<h2>${pay.length ? `${plural(pay.length, 'payment')} to settle everything` : 'Everyone is settled'}</h2>
+        ${pay.length ? html`<ul class="settle">${pay.map((p, i) => {
+            const mine = p.from === ME || p.to === ME;
+            return html`<li class="${mine ? 'mine' : ''}"><p><b>${who(p.from)}</b> ${p.from === ME ? 'pay' : 'pays'} <b>${whom(p.to)}</b></p><b class="num ${p.to === ME ? 'in' : p.from === ME ? 'out' : ''}">${money(p.amount)}</b>
+                ${canAdd() && (mine || isAdmin()) ? html`<div class="row">${p.from === ME ? html`<button class="btn small" type="button" data-pay="${i}">Pay in PhonePe</button>` : ''}
+                    ${p.to === ME ? html`<button class="btn small" type="button" data-remind="${i}">Remind</button>` : ''}
+                    <button class="btn small ${mine ? 'main' : ''}" type="button" data-paid="${i}">Mark as paid</button></div>` : ''}</li>`;
+        })}</ul><p class="soft small">These are the fewest payments we found. So you may pay someone who did not pay for you directly. The totals are the same.</p>` : html`<p class="soft">Nobody owes anything right now.</p>`}
+        <br><h3>Each person</h3><ul class="nets">${book.balances.map(b => html`<li><span>${who(b.email)}</span><b class="num ${b.amount > 0 ? 'in' : b.amount < 0 ? 'out' : 'soft'}">${b.amount > 0 ? 'gets' : b.amount < 0 ? 'owes' : 'settled'}${b.amount ? ` ${money(Math.abs(b.amount))}` : ''}</b>
+            <span class="track" aria-hidden="true"><i class="${b.amount < 0 ? 'owes' : ''}" style="width:${Math.abs(b.amount) / most * 50}%"></i></span></li>`)}</ul>`);
+}
+byId('panel').addEventListener('click', event => {
+    const at = name => { const b = event.target.closest(`[data-${name}]`); return b && book.repayments[b.dataset[name]]; };
+    if (tab !== 'balances') return;
+    const pay = at('pay'), remind = at('remind'), paid = at('paid');
+    if (pay) {
+        // Kept in this tab only, so the name and amount never go into an address
+        sessionStorage.setItem('payNext', JSON.stringify({ name: nameOf(pay.to), amount: pay.amount }));
+        location.href = '/pay?check';
+    }
+    if (remind) askRemind(remind);
+    if (paid) askPaid(paid);
+});
+function askPaid(p) {
+    const mine = p.from === ME ? 'debit' : p.to === ME ? 'credit' : null;
+    const dialog = openDialog('Mark as paid', html`<form class="form"><p><b>${who(p.from)}</b> paid <b>${whom(p.to)}</b>. Only mark it after the money has reached them. This does not move any money.</p>
+        <div class="form-grid"><div class="field"><label for="pAmount">Amount (₹)</label><input id="pAmount" type="number" min="0.01" step="0.01" inputmode="decimal" required value="${p.amount}"></div>
+            <div class="field"><label for="pDate">Date</label><input id="pDate" type="date" required value="${isoDay(new Date())}" max="${isoDay(new Date())}"></div></div>
+        ${mine ? html`<label class="check"><input type="checkbox" id="pAlso"><span>Also add it to my own entries<br><small class="soft">Not needed if you paid through Scan here or add the receipt.</small></span></label>` : ''}
+        <div class="dialog-foot"><button class="btn" type="button" data-close>Cancel</button><button class="btn main" type="submit">Mark as paid</button></div></form>`);
+    dialog.querySelector('form').onsubmit = async event => {
+        event.preventDefault();
+        const amount = Number(byId('pAmount').value), date = byId('pDate').value, also = byId('pAlso')?.checked;
+        if (!(await send(event.submitter, groupUrl('/repaid'), 'POST', { from: p.from, to: p.to, amount, date })).success) return;
+        dialog.close();
+        if (also) await addToMine(nameOf(mine === 'debit' ? p.to : p.from), amount, mine, date, 'Other');
+        reload();
+    };
+}
+function askRemind(p) {
+    const text = `Hi ${nameOf(p.from)}, a small reminder: ${money(p.amount)} is left for "${group.name}". Thank you!`;
+    const dialog = openDialog(`Remind ${nameOf(p.from)}`, html`<p class="message">${text}</p><div class="dialog-foot">
+        ${isGuest(p.from) ? '' : html`<button class="btn" type="button" data-app>Remind in the app</button>`}<button class="btn main" type="button" data-message>${navigator.share ? 'Send a message' : 'Copy message'}</button></div>`);
+    dialog.addEventListener('click', async event => {
+        const button = event.target.closest('[data-app]');
+        if (button && (await send(button, groupUrl('/remind'), 'POST', { email: p.from })).success) dialog.close();
+        if (event.target.closest('[data-message]')) shareText(text);
+    });
+}
+/** The phone's own share list, or a copy where there is none. */
+async function shareText(text, url) {
+    if (navigator.share) return navigator.share({ text, ...(url ? { url } : {}) }).catch(() => {});
+    await navigator.clipboard.writeText(url ? `${text} ${url}` : text).then(() => toast('Copied. Paste it in any chat.'), () => toast('Could not copy it here.', true));
+}
+
+// ── Charts ──
+let count = 'group', months = '3';
+async function showCharts() {
+    const sharers = active().filter(m => m.shares_entries).map(m => m.email), id = group.id;
+    if (!sharers.length) count = 'group';
+    let rows;
+    if (count === 'group') rows = book.expenses.filter(e => e.kind === 'expense').map(e => ({ ...e, payment_type: 'debit', payee_type: e.category, submitted_by: e.paid_by }));
+    else {
+        const result = await api(`/api/group-analytics/${encodeURIComponent(id)}`);
+        if (!result.success) return toast(result.message, true);
+        rows = result.transactions.filter(isOut).map(t => ({ ...t, amount: Number(t.amount) || 0, payee_type: t.payee_type || 'Other', name: t.name || 'Unknown', who: nameOf(t.submitted_by) }));
+        if (tab !== 'charts' || group.id !== id) return;  // they moved on while it loaded
+    }
+    const now = new Date(), from = months === 'all' ? '' : isoDay(new Date(now.getFullYear(), now.getMonth() - Number(months) + 1, 1));
+    rows = rows.filter(r => r.date >= from).sort((a, b) => `${b.date}${b.time || ''}`.localeCompare(`${a.date}${a.time || ''}`));
+    const total = sum(rows), inGroup = count === 'group';
+    fill('panel', html`<div class="form-grid"><div class="field"><label for="months">Show</label><select id="months">${option('1', 'This month', months)}${option('3', 'Last 3 months', months)}${option('12', 'Last 12 months', months)}${option('all', 'Everything', months)}</select></div>
+            ${sharers.length ? html`<div class="field"><label for="count">Count</label><select id="count">${option('group', 'Group expenses', count)}${option('all', `All entries of ${sharers.map(whom).join(', ')}`, count)}</select></div>` : ''}</div><br>
+        ${!rows.length ? html`<div class="empty"><h3>Nothing in these months</h3></div>` : html`
+        <dl class="pair"><div><dt>${inGroup ? 'Group spent' : 'Spent together'}</dt><dd>${money(total)}</dd></div>${inGroup ? html`<div><dt>Your share</dt><dd>${money(sum(rows, r => toPaise(shareOf(r, ME))) / 100)}</dd></div>` : ''}</dl><br>
+        <div class="cols half"><section><h3>${inGroup ? 'Each person’s share' : 'By person'}</h3><br><div id="byPerson"></div></section>
+            ${inGroup ? html`<section><h3>Who paid</h3><br><div id="byPayer"></div></section>` : ''}
             <section><h3>By category</h3><br><div id="byCategory"></div></section>
-            <section><h3>Month by month</h3><br><div id="byMonth"></div></section>
-            <section><h3>If all of this were split equally</h3><p class="soft small">This counts every payment above, personal ones too. Each share would be ${money(Math.round(share))}.</p>
-                <dl class="facts">${people.map(([name, spent]) => html`<div><dt>${name}</dt><dd>${Math.round(spent - share) === 0 ? 'Even' : `${spent > share ? 'Gets' : 'Gives'} ${money(Math.abs(Math.round(spent - share)))}`}</dd></div>`)}</dl></section>
-        </div>`);
-    barList('byPerson', people);
-    barList('byCategory', totalBy(out, t => categoryLabel(t.payee_type)));
-    const months = [...new Set(rows.map(t => t.date.slice(0, 7)))].filter(Boolean).sort();
-    monthChart('byMonth', months.map(month => {
-        const inMonth = rows.filter(t => t.date.startsWith(month));
-        return { month, in: sum(inMonth.filter(t => !isOut(t))), out: sum(inMonth.filter(isOut)) };
-    }));
+            <section><h3>Month by month</h3><br><div id="byMonth"></div></section></div>
+        ${inGroup ? '' : html`<br><h3>Latest</h3><table class="ledger">${ledgerHead()}<tbody>${rows.slice(0, 20).map(t => ledgerRow(t))}</tbody></table>`}`}`);
+    byId('months').onchange = event => { months = event.target.value; showCharts(); };
+    if (byId('count')) byId('count').onchange = event => { count = event.target.value; showCharts(); };
+    if (!rows.length) return;
+    const payers = totalBy(rows, r => who(r.submitted_by));
+    if (inGroup) {
+        barList('byPerson', Object.keys(book.names).map(email => [who(email), sum(rows, r => toPaise(shareOf(r, email))) / 100]).filter(r => r[1]));
+        barList('byPayer', payers);
+    } else barList('byPerson', payers);
+    barList('byCategory', totalBy(rows, r => categoryLabel(r.payee_type)));
+    const byMonth = totalBy(rows, r => r.date.slice(0, 7)).sort((a, b) => b[0].localeCompare(a[0])).slice(0, 12);
+    barList('byMonth', byMonth.map(([month, value]) => [monthName(month, true), value]), undefined, true);
 }
 
-let entryLimit = 30;
-function showEntries() {
-    const rows = inDates();
-    if (!rows.length) return fill('panel', html`<div class="empty"><h3>No entries in these dates</h3></div>`);
-    fill('panel', html`<div class="sheet-head"><p>${plural(rows.length, 'entry', 'entries')}</p><button class="btn small" type="button" id="csv">${icon('download')} Download these</button></div>
-        <table class="ledger">${ledgerHead()}<tbody>${rows.slice(0, entryLimit).map(t => ledgerRow(t))}</tbody></table>
-        ${rows.length > entryLimit ? html`<br><button class="btn small" type="button" id="more">Show more</button>` : ''}`);
-    byId('csv').onclick = () => downloadEntries(`group-${isoDay(new Date())}.csv`, rows);
-    if (byId('more')) byId('more').onclick = () => { entryLimit += 30; showEntries(); };
-}
-
-function showMembers() {
-    const role = myRole(), admin = isAdmin();
-    fill('panel', html`<ul class="people">${group.members.map(m => {
-        const owner = m.email === group.admin_email, me = m.email === ME, pending = m.status === 'pending';
-        return html`<li data-email="${m.email}">${initial(m.name, group.color)}<div><b>${m.name}${me ? ' (you)' : ''}</b><br><span class="soft small">${m.email}</span></div>
+// ── People ──
+function showPeople() {
+    const role = myRole(), admin = isAdmin(), me = group.members.find(m => m.email === ME), joined = active().filter(m => !isGuest(m.email) && m.email !== ME);
+    fill('panel', html`<div class="sheet-head"><h2>People</h2>${canAdd() ? html`<button class="btn small" type="button" data-open="invite">${icon('people')} Add people</button>` : ''}</div>
+        <ul class="people">${[...group.members].sort((a, b) => (b.status === 'pending') - (a.status === 'pending')).map(m => {
+        const owner = m.email === group.admin_email, mine = m.email === ME, pending = m.status === 'pending', guest = isGuest(m.email);
+        return html`<li data-email="${m.email}">${initial(m.name, group.color)}<div><b>${m.name}${mine ? ' (you)' : ''}</b><br><span class="soft small">${guest ? 'Added by name, no account' : m.email}</span></div>
             ${owner ? html`<span class="soft">Owner</span>`
             : pending ? admin ? html`<button class="btn main small" type="button" data-do="approve">Approve</button>` : html`<span class="soft">Waiting for approval</span>`
-            : role === 'owner' ? html`<select data-role aria-label="Role of ${m.name}">${option('member', 'Member', m.role)}${option('admin', 'Admin', m.role)}${m.role === 'viewer' ? option('viewer', 'Viewer', m.role) : ''}</select>
+            : guest ? admin && joined.length ? html`<button class="btn small" type="button" data-do="link">Has an account now</button>` : ''
+            : role === 'owner' ? html`<select data-role aria-label="Role of ${m.name}">${option('member', 'Member', m.role)}${option('admin', 'Admin', m.role)}${option('viewer', 'Can only look', m.role)}</select>
                 <button class="btn small" type="button" data-do="transfer">Make owner</button>`
-            : html`<span class="soft">${m.role === 'admin' ? 'Admin' : 'Member'}</span>`}
-            ${admin && !owner && !me ? html`<button class="btn danger small" type="button" data-do="remove">${pending ? 'Decline' : 'Remove'}</button>` : ''}
-            ${me && !owner ? html`<button class="btn danger small" type="button" data-do="leave">Leave group</button>` : ''}</li>`;
-    })}</ul>`);
+            : html`<span class="soft">${m.role === 'admin' ? 'Admin' : m.role === 'viewer' ? 'Can only look' : 'Member'}</span>`}
+            ${admin && !owner && !mine ? html`<button class="btn danger small" type="button" data-do="remove">${pending ? 'Decline' : 'Remove'}</button>` : ''}
+            ${mine && !owner ? html`<button class="btn danger small" type="button" data-do="leave">Leave group</button>` : ''}</li>`;
+    })}</ul><br>
+        <label class="check"><input type="checkbox" id="shareAll" ${me?.shares_entries ? new Markup('checked') : ''}><span><b>Let this group see all my own entries</b><br>
+            <small class="soft">Off: they see only what is added to the group. On: they also see every payment in your account, under Charts. Good for a family budget.</small></span></label>`);
+    byId('shareAll').onchange = async event => {
+        const box = event.target, on = box.checked;
+        box.checked = !on;  // it changes only once it is saved
+        if (on && !await ask('Show all your entries?', `Everyone in ${group.name} will see every payment in your account, with names and amounts, until you turn this off.`, 'Show them')) return;
+        if ((await send(box, groupUrl('/share-entries'), 'PUT', { on })).success) reload();
+    };
 }
 byId('panel').addEventListener('change', async event => {
     if (!event.target.matches('[data-role]')) return;
     await send(event.target, groupUrl('/member/role'), 'PUT', { member_email: event.target.closest('li').dataset.email, role: event.target.value });
-    openGroup(group.id);
+    reload();
 });
 byId('panel').addEventListener('click', async event => {
     const button = event.target.closest('[data-do]');
@@ -168,78 +404,106 @@ byId('panel').addEventListener('click', async event => {
     const email = button.closest('li').dataset.email, path = `/member/${encodeURIComponent(email)}`;
     const actions = {
         approve: () => send(button, groupUrl(`${path}/approve`), 'POST', {}),
-        remove: async () => await ask('Remove this person?', `${nameOf(email)} will no longer see the group.`, 'Remove') && send(button, groupUrl(path), 'DELETE'),
+        remove: async () => await ask('Remove this person?', isGuest(email) ? `${nameOf(email)} cannot be added to new expenses.` : `${nameOf(email)} will no longer see the group.`, 'Remove') && send(button, groupUrl(path), 'DELETE'),
         transfer: async () => await ask('Make this person the owner?', `${nameOf(email)} will control the group, and you will become a member.`, 'Make owner') && send(button, groupUrl('/transfer-ownership'), 'POST', { new_admin_email: email }),
         leave: async () => await ask('Leave this group?', 'You will need the code to join again.', 'Leave group') && send(button, groupUrl('/leave'), 'POST', {}),
+        link: () => askLink(email),
     };
     const result = await actions[button.dataset.do]();
     if (result?.success) loadGroups(group.id);
 });
+function askLink(guest) {
+    const dialog = openDialog(`Which account is ${nameOf(guest)}?`, html`<form class="form"><p>All expenses of ${nameOf(guest)} move to the account you choose. This cannot be undone.</p>
+        <div class="field"><label for="account">Account</label><select id="account" required><option value="">Choose a person</option>${active().filter(m => !isGuest(m.email)).map(m => option(m.email, `${m.name} (${m.email})`))}</select></div>
+        <div class="dialog-foot"><button class="btn" type="button" data-close>Cancel</button><button class="btn main" type="submit">Move expenses</button></div></form>`);
+    dialog.querySelector('form').onsubmit = async event => {
+        event.preventDefault();
+        if ((await send(event.submitter, groupUrl(`/guests/${encodeURIComponent(guest)}/link`), 'POST', { email: byId('account').value })).success) { dialog.close(); loadGroups(group.id); }
+    };
+}
 
-function showInvite() {
-    fill('panel', html`<div class="cols half"><section class="form"><h3>Share this code</h3><p class="code">${group.invite_code}</p>
-            <p class="soft">They choose "Join with a code" on their Groups page. ${group.auto_approve ? 'They can see the group straight away.' : 'You approve them under Members.'}</p>
-            <button class="btn" type="button" id="copy">Copy code</button></section>
-        <form class="form" id="emailInvite"><h3>Or send it by email</h3><div class="field"><label for="inviteEmail">Their email</label><input id="inviteEmail" type="email" required></div><button class="btn">Send invite</button></form></div>`);
-    byId('copy').onclick = () => navigator.clipboard.writeText(group.invite_code).then(() => toast('Code copied.'), () => toast('Could not copy. Please select the code and copy it.', true));
+function askPeople() {
+    const link = `${location.origin}/join/${encodeURIComponent(group.invite_code)}`;
+    const dialog = openDialog('Add people', html`<section class="form"><h3>They have a phone with them</h3>
+            <p class="soft small">They scan this, or open the link, and sign in. ${group.auto_approve ? 'They are in straight away.' : 'An admin then approves them under People.'}</p>
+            <div class="invite-qr" id="inviteQr" role="img" aria-label="QR code of the invite link"></div>
+            <p class="code">${group.invite_code}</p>
+            <div class="pay-buttons"><button class="btn main" type="button" data-link>${navigator.share ? 'Send the link' : 'Copy the link'}</button><button class="btn" type="button" data-code>Copy code</button></div></section><hr>
+        <form class="form" id="guestForm"><h3>They do not use the app</h3><p class="soft small">Type a name and split with them. You keep track for them.</p>
+            <div class="inline-form"><input id="guestName" maxlength="80" required placeholder="Name" aria-label="Their name"><button class="btn">Add</button></div></form><hr>
+        <form class="form" id="emailInvite"><h3>Send the code by email</h3><div class="inline-form"><input id="inviteEmail" type="email" required placeholder="name@example.com" aria-label="Their email"><button class="btn">Send</button></div></form>`);
+    const picture = qrPicture(link, group.name);
+    if (picture) byId('inviteQr').append(picture); else byId('inviteQr').hidden = true;
+    dialog.querySelector('[data-link]').onclick = () => shareText(`Join "${group.name}" on FinAnalyzer to split our bills. Code: ${group.invite_code}`, link);
+    dialog.querySelector('[data-code]').onclick = () => navigator.clipboard.writeText(group.invite_code).then(() => toast('Code copied.'), () => toast('Could not copy. Please select the code and copy it.', true));
+    byId('guestForm').onsubmit = async event => {
+        event.preventDefault();
+        if (!(await send(event.submitter, groupUrl('/guests'), 'POST', { name: byId('guestName').value })).success) return;
+        event.target.reset();
+        reload();
+    };
     byId('emailInvite').onsubmit = async event => {
         event.preventDefault();
-        const result = await send(event.submitter, groupUrl('/invite-email'), 'POST', { email: byId('inviteEmail').value.trim().toLowerCase() });
-        if (result.success) event.target.reset();
+        if ((await send(event.submitter, groupUrl('/invite-email'), 'POST', { email: byId('inviteEmail').value.trim().toLowerCase() })).success) event.target.reset();
     };
 }
 
-const groupFields = (g = {}) => html`<div class="form-grid"><div class="field"><label for="gName">Group name</label><input id="gName" name="name" maxlength="80" required value="${g.name}"></div>
+// ── Create, join and manage ──
+const groupFields = (g = {}) => html`<div class="form-grid"><div class="field"><label for="gName">Group name</label><input id="gName" name="name" maxlength="80" required placeholder="Flat, Goa trip" value="${g.name}"></div>
     <div class="field"><label for="gType">Kind</label><select id="gType" name="type">${TYPES.map(type => option(type, type, g.type || 'Friends'))}</select></div></div>
-    <div class="field"><label for="gAbout">What is it for? (optional)</label><input id="gAbout" name="description" maxlength="200" value="${g.description}"></div>
+    <details class="more" ${g.name ? new Markup('open') : ''}><summary>More choices</summary><div class="form">
+    <div class="field"><label for="gAbout">What is it for?</label><input id="gAbout" name="description" maxlength="200" value="${g.description}"></div>
     <div class="field"><label for="gColour">Colour</label><select id="gColour" name="color">${COLOURS.map(([value, label]) => option(value, label, g.color))}</select></div>
-    <label class="check"><input type="checkbox" name="auto_approve" ${g.auto_approve ? new Markup('checked') : ''}><span>Let anyone with the code in without approval. They will see every entry straight away.</span></label>`;
+    <label class="check"><input type="checkbox" name="auto_approve" ${g.auto_approve ? new Markup('checked') : ''}><span>Let anyone with the code in, without approval</span></label></div></details>`;
 const readGroup = form => ({ ...Object.fromEntries(new FormData(form)), auto_approve: form.auto_approve.checked });
 
-function showManage() {
-    fill('panel', html`<form class="form" id="groupForm">${groupFields(group)}<button class="btn main">Save changes</button></form><br>
-        <div class="row"><button class="btn" type="button" id="newCode">Make a new invite code</button>
-        ${myRole() === 'owner' ? html`<button class="btn" type="button" id="archive">Put group away</button><button class="btn danger" type="button" id="deleteGroup">Delete group</button>` : ''}</div>`);
-    byId('groupForm').onsubmit = async event => {
-        event.preventDefault();
-        const result = await send(event.submitter, groupUrl('/settings'), 'PUT', readGroup(event.target));
-        if (result.success) loadGroups(group.id);
-    };
-    byId('newCode').onclick = async event => {
-        if (!await ask('Make a new code?', 'The old code will stop working.', 'Make new code')) return;
-        const result = await send(event.target, groupUrl('/settings'), 'PUT', { regenerate_invite_code: true });
-        if (result.success) { tab = 'invite'; openGroup(group.id); }
-    };
-    if (myRole() !== 'owner') return;
-    byId('archive').onclick = async event => {
-        if (!await ask('Put this group away?', 'It disappears for every member. You can bring it back from this page.', 'Put away')) return;
-        if ((await send(event.target, groupUrl('/archive'), 'POST', { archive: true })).success) { tab = 'spending'; loadGroups(); }
-    };
-    byId('deleteGroup').onclick = async event => {
-        if (!await ask('Delete this group?', `${group.name} will be deleted for every member. This cannot be undone. Their own entries are kept.`, 'Delete group')) return;
-        if ((await send(event.target, groupUrl('/delete'), 'DELETE')).success) { tab = 'spending'; loadGroups(); }
-    };
-}
-
-// ── Create and join ──
-byId('create').onclick = () => {
+byId('manage').onclick = () => {
+    const owner = myRole() === 'owner';
+    const dialog = openDialog('Manage group', html`<form class="form">${groupFields(group)}<button class="btn main">Save changes</button></form><hr>
+        <div class="row"><button class="btn small" type="button" data-code>Make a new invite code</button>
+        ${owner ? html`<button class="btn small" type="button" data-away>Put group away</button><button class="btn danger small" type="button" data-delete>Delete group</button>` : ''}</div>`);
+    const done = result => { if (result?.success) { dialog.close(); loadGroups(group.id); } };
+    dialog.querySelector('form').onsubmit = async event => { event.preventDefault(); done(await send(event.submitter, groupUrl('/settings'), 'PUT', readGroup(event.target))); };
+    dialog.addEventListener('click', async event => {
+        const button = event.target;
+        if (button.matches('[data-code]') && await ask('Make a new code?', 'The old code and link will stop working.', 'Make new code')) done(await send(button, groupUrl('/settings'), 'PUT', { regenerate_invite_code: true }));
+        if (button.matches('[data-away]') && await ask('Put this group away?', 'It disappears for every member. You can bring it back from this page.', 'Put away')) done(await send(button, groupUrl('/archive'), 'POST', { archive: true }));
+        if (button.matches('[data-delete]') && await ask('Delete this group?', `${group.name} and its ${plural(book.expenses.length, 'expense')} will be deleted for every member. This cannot be undone.${book.repayments.length ? ' Some people still owe money.' : ''} Everyone’s own entries are kept.`, 'Delete group')) done(await send(button, groupUrl('/delete'), 'DELETE'));
+    });
+};
+function askCreate() {
     const dialog = openDialog('Create a group', html`<form class="form">${groupFields()}<div class="dialog-foot"><button class="btn main">Create group</button></div></form>`);
+    byId('gName').focus();
     dialog.querySelector('form').onsubmit = async event => {
         event.preventDefault();
         const result = await send(event.submitter, '/api/create-group', 'POST', readGroup(event.target));
-        if (result.success) { dialog.close(); tab = 'invite'; loadGroups(result.group.id); }
+        if (!result.success) return;
+        dialog.close();
+        tab = 'expenses';
+        await loadGroups(result.group.id);
+        askPeople();
     };
-};
-byId('join').onclick = () => {
-    const dialog = openDialog('Join a group', html`<form class="form"><div class="field"><label for="code">Invite code</label><input id="code" maxlength="8" minlength="6" required autocomplete="off" style="text-transform:uppercase"></div>
-        <p class="soft">Once you are in, members can see the entries in your account, and you can see theirs.</p><div class="dialog-foot"><button class="btn main">Join group</button></div></form>`);
+}
+function askJoin(code = '') {
+    const dialog = openDialog('Join a group', html`<form class="form"><div class="field"><label for="code">Invite code</label><input id="code" maxlength="8" minlength="6" required autocomplete="off" style="text-transform:uppercase" value="${code}"></div>
+        <p class="soft">Members see your name, your email and the expenses added to the group. Your own entries stay private.</p><div class="dialog-foot"><button class="btn main">Join group</button></div></form>`);
     dialog.querySelector('form').onsubmit = async event => {
         event.preventDefault();
         const result = await send(event.submitter, '/api/join-group', 'POST', { invite_code: byId('code').value });
         if (result.success) { dialog.close(); loadGroups(group?.id); }
     };
-};
-setDates();
-loadGroups();
+}
+byId('create').onclick = askCreate;
+document.querySelector('[data-create]').onclick = askCreate;
+byId('join').onclick = () => askJoin();
+byId('add').onclick = () => askExpense();
+byId('invite').onclick = askPeople;
+
+const asked = new URLSearchParams(location.search);
+if (asked.size) history.replaceState(null, '', location.pathname);
+loadGroups().then(() => {
+    if (asked.get('join')) askJoin(asked.get('join'));
+    else if (asked.has('add') && group && canAdd()) askExpense();
+});
 </script>
 {% endblock %}

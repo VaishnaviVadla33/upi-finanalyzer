@@ -12,6 +12,8 @@ from collections import OrderedDict
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
+import split
+
 IST = timezone(timedelta(hours=5, minutes=30))
 DEMO_EMAIL = "asha@demo.example"
 DEMO_NAME = "Asha Rao"
@@ -213,12 +215,39 @@ def build_demo(now=None):
     })
     members = [SimpleNamespace(email=DEMO_EMAIL, name=DEMO_NAME, role="admin", status="active")]
     members += [SimpleNamespace(email=email, name=name, role="member", status="active") for email, name in FRIENDS]
+    members.append(SimpleNamespace(email=split.GUEST + "kabir", name="Kabir", role="guest", status="active"))
     members.append(SimpleNamespace(email="dev@demo.example", name="Dev Patel", role="member", status="pending"))
     store.collection("groups").document("demo-flat").set({
-        "name": "Flat 4B", "description": "Three flatmates keeping an eye on spending", "type": "Roommates",
+        "name": "Flat 4B", "description": "Food, bills and everything we share", "type": "Roommates",
         "color": "#1f4e8c", "currency": "INR", "privacy": "private", "auto_approve": False,
         "invite_code": "FLAT4B", "admin_email": DEMO_EMAIL, "is_archived": False,
         "created_at": months[-1], "updated_at": today,
-        "members": [dict(vars(m), joined_at=months[-1]) for m in members],
+        "members": [dict(vars(m), joined_at=months[-1], shares_entries=m.email == FRIENDS[1][0]) for m in members],
     })
+    add_demo_expenses(store, today)
     return store
+
+
+def add_demo_expenses(store, today):
+    """What Flat 4B shared."""
+    asha, ravi, sara, kabir = DEMO_EMAIL, FRIENDS[0][0], FRIENDS[1][0], split.GUEST + "kabir"
+    everyone, flat = [asha, ravi, sara, kabir], [(asha, 1), (ravi, 1), (sara, 1)]
+    shared = [  # days ago, name, category, amount, who paid, who shares it and in how many parts
+        (1, "Pizza night", "Food", 1240, asha, [*flat, (kabir, 1)]),
+        (3, "Vegetables and milk", "Food", 486, sara, flat),
+        (6, "Broadband", "Utilities", 589, asha, flat),
+        (9, "Cab to the station", "Transport", 350, ravi, [(asha, 1), (ravi, 1)]),
+        (12, "Electricity", "Utilities", 1710, ravi, [(asha, 1), (ravi, 1), (sara, 2)]),
+        (34, "Movie tickets", "Entertainment", 960, sara, flat),
+        (38, "Gas cylinder", "Utilities", 905, ravi, flat),
+        (41, "Kitchen things", "Shopping", 1380, asha, flat),
+    ]
+    day = lambda days: (today - timedelta(days=days)).strftime("%Y-%m-%d")
+    rows = [(days, payer, split.clean_expense({
+        "name": name, "category": category, "amount": amount, "paid_by": payer, "date": day(days),
+        "split_by": "equal" if len({part for _, part in people}) == 1 else "parts",
+        "people": [{"email": email, "value": part} for email, part in people]}, everyone)) for days, name, category, amount, payer, people in shared]
+    rows.append((30, sara, split.clean_repayment({"from": sara, "to": asha, "amount": 140, "date": day(30)}, everyone)))
+    for days, email, row in rows:
+        store.collection("group_expenses").document(f"demo-{days}").set(
+            dict(row, group_id="demo-flat", added_by=email, created_at=today - timedelta(days=days)))

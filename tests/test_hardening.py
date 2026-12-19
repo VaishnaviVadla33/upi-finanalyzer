@@ -97,6 +97,7 @@ class GroupTests(Base):
         group = self.client.post("/api/create-group", json={"name": "Trip"}).get_json()["group"]
         self.store.collection("debit_transactions").add({"submitted_by": ME, "name": "Cafe", "amount": 5, "utr": "123456789012",
                                                         "date": datetime(2025, 12, 31, 20, 0, tzinfo=timezone.utc)})
+        self.client.put(f"/api/group/{group['id']}/share-entries", json={"on": True})
         reply = self.client.get(f"/api/group-analytics/{group['id']}").get_json()["transactions"][0]
         self.assertEqual((reply["date"], reply["submitted_by"], "utr" in reply), ("2026-01-01", ME, False))
 

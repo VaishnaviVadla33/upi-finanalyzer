@@ -3,7 +3,7 @@ from datetime import datetime
 
 import ledger
 
-DEFAULTS = {"limits": True, "savings": True, "unusual": True, "email": False}
+DEFAULTS = {"limits": True, "savings": True, "unusual": True, "groups": True, "email": False}
 NEAR = 80            # percent of a limit
 UNUSUAL = 1.25       # times a usual month
 KEEP_ITEMS, KEEP_KEYS = 50, 400
@@ -17,6 +17,12 @@ def rupees(value):
     while head:
         head, tail = head[:-2], f"{head[-2:]},{tail}"
     return f"₹{tail}"
+
+
+def rupees_exact(value):
+    """Like rupees, but with paise when there are any: a person's share must not be rounded."""
+    paise = round(abs(value) * 100)
+    return rupees(paise // 100) + (f".{paise % 100:02d}" if paise % 100 else "")
 
 
 def preferences(settings):

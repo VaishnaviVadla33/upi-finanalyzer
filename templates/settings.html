@@ -37,6 +37,7 @@
                     <label class="check"><input type="checkbox" name="limits"><span>I get close to a spending limit, or reach it</span></label>
                     <label class="check"><input type="checkbox" name="savings"><span>I spend my savings, or more than this month's money</span></label>
                     <label class="check"><input type="checkbox" name="unusual"><span>I spend 25% more than in a usual month</span></label>
+                    <label class="check"><input type="checkbox" name="groups"><span>Someone in a group splits an expense with me, pays me back or reminds me</span></label>
                 </fieldset>
                 <fieldset><legend>Where</legend>
                     <p>Always under Notifications in this app.</p>
@@ -136,7 +137,7 @@ async function loadSettings() {
     byId('target').value = goal.monthly_target || '';
     byId('goalOn').checked = goal.monthly_target ? Boolean(goal.enabled) : true;
     drawRules(result.settings.category_rules || []);
-    Object.entries({ limits: true, savings: true, unusual: true, email: false, ...result.settings.notify })
+    Object.entries({ limits: true, savings: true, unusual: true, groups: true, email: false, ...result.settings.notify })
         .forEach(([name, on]) => { if (notifyForm.elements[name]) notifyForm.elements[name].checked = on; });
     fill('limitList', limits.map(a => html`<li><div><b>${a.name}</b><br><span class="soft">${money(a.limit)} ${PERIODS[a.type] || ''}, ${!a.category || a.category === 'all' ? 'all spending' : categoryLabel(a.category).toLowerCase()}</span></div>
         <label class="check"><input type="checkbox" data-toggle="${a.id}" ${a.enabled === false ? '' : new Markup('checked')}><span>On</span></label>
