@@ -2,6 +2,10 @@
 .git
 .gitignore
 
+# Not needed to run
+old_files/
+samples/
+
 # Documentation
 *.md
 docs/

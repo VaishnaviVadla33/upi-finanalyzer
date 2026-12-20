@@ -147,7 +147,7 @@ FIREBASE_MEASUREMENT_ID=G-XXXXXXXXXX
 SENDER_EMAIL=your-email@gmail.com
 SENDER_APP_PASSWORD=your-16-char-app-password
 
-# Optional: phone and computer notifications. Make one with: python push.py
+# Optional: phone and computer notifications. Make one with: python tools/make_notification_key.py
 VAPID_PRIVATE_KEY=your-generated-key
 ```
 
@@ -213,21 +213,18 @@ The application will automatically redeploy on every push to the deployment bran
 
 ## Project Structure
 
+Each feature has the same name in its code, page and test. The full list is in [Where is everything?](docs/PROJECT_MAP.md)
+
 ```
-app.py               Routes, login, groups and email
-split.py             Splitting bills, balances and settling them
-ledger.py            Balances, monthly totals, goals and limits
-payees.py            Remembered categories and duplicate checks
-planner.py           Repeating bills, safe to spend and the forecast
-notifications.py     Decides when spending deserves a notification
-push.py              Sends notifications to browsers
-demo_store.py        Demo data and the in-memory stand-in for Firestore
-receipt_methods.py   Chooses how a receipt is read
-receipt_ocr.py       Tesseract reader        neural_ocr.py   RapidOCR reader
-gemini_ocr.py        Optional Google Gemini reader
-templates/           base.html (signed in), simple_base.html (public), _parts.html (icons, feature list)
-static/              css/main.css (theme), js/main.js (shared helpers and charts)
-tests/               python -m unittest discover -s tests
+app.py          Starts the app and loads the features
+features/       One file per feature: scan_and_pay, receipts, entries, groups, savings, worth_it and others
+shared/         Used by all features: database and sign-in (server), sums (ledger), demo data (demo_store)
+templates/      One page per feature
+static/         Theme (css), page scripts (js), icons
+tests/          python -m unittest discover -s tests
+tools/          Run by hand: measure receipt reading, make a test receipt or a notification key
+docs/           A guide for each feature
+old_files/      From the first version, not used
 ```
 
 ## API Documentation
@@ -303,7 +300,7 @@ tests/               python -m unittest discover -s tests
 | Cloud AI | Google Gemini (set `GEMINI_API_KEY`, optional `GEMINI_MODEL`) | Yes, only if you tick the box |
 
 Google's terms say not to submit personal information with an unpaid Gemini key. Use a key with billing
-enabled for real receipts. To test safely, create a made-up one: `python tests/make_sample_receipt.py`.
+enabled for real receipts. To test safely, create a made-up one: `python tools/make_sample_receipt.py`.
 
 ## OCR Processing Details
 
@@ -344,16 +341,11 @@ enabled for real receipts. To test safely, create a made-up one: `python tests/m
 **Solution**: Verify Gmail app password is correct and 2FA is enabled on your Google account
 
 **Issue**: Port 5000 already in use
-**Solution**: Change the port in `app.py` or stop the process using port 5000
+**Solution**: Set `PORT` in `.env` to another number, or stop the process using port 5000
 
 ### Debug Mode
 
-Enable debug logging by setting `debug=True` in `app.py`:
-
-```python
-if __name__ == '__main__':
-    app.run(debug=True, port=5000)
-```
+Set `FLASK_DEBUG=true` in `.env`, then start the app again.
 
 ## Performance Optimization
 

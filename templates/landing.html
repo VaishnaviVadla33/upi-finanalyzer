@@ -1,0 +1,47 @@
+{% extends "base_public.html" %}
+{% block title %}FinAnalyzer - Spending tracker for PhonePe{% endblock %}
+{% block top %}<a class="btn" href="{{ '/dashboard' if user_email else '/auth' }}">{{ 'Open my account' if user_email else 'Sign in' }}</a>{% endblock %}
+
+{% block content %}
+<div class="opening">
+    <div class="opening-cover">
+        <h1>See where your PhonePe money goes</h1>
+        <p>Add payment screenshots. FinAnalyzer reads them, finds your bills and tells you when you spend too much.</p>
+        <div class="row"><a class="btn main" href="/demo">Look around the demo</a><a class="btn" href="/auth?tab=signup">Create an account</a></div>
+        <p class="small">The demo has made-up payments and needs no sign-up.</p>
+    </div>
+    <div class="opening-page">
+        <table class="ledger printing">
+            <caption>Example entries</caption>
+            <thead><tr><th>Date</th><th>Name</th><th class="amount">Money out</th><th class="amount">Money in</th></tr></thead>
+            <tbody>
+            {% for date, name, category, out, in in [
+                ('1 Dec', 'Brightwave Internship', 'Other', '', '₹18,000'),
+                ('2 Dec', 'Meena Tiffin Centre', 'Food and groceries', '₹120', ''),
+                ('3 Dec', 'Sunrise Hostel', 'Other', '₹6,500', ''),
+                ('4 Dec', 'City Metro', 'Transport', '₹60', ''),
+                ('7 Dec', 'FastNet Broadband', 'Bills and recharges', '₹589', ''),
+            ] %}
+            <tr style="--i:{{ loop.index0 }}"><td class="when">{{ date }}</td><td class="what"><b>{{ name }}</b><small>{{ category }}</small></td><td class="amount out">{{ out }}</td><td class="amount in">{{ in }}</td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<section>
+    <h2>How it works</h2>
+    <ol class="steps">
+        <li><h3>Choose screenshots</h3><p>Pick up to 10 PhonePe receipts at once, or type a payment in.</p></li>
+        <li><h3>Check what was read</h3><p>Anything that could not be read is left blank and highlighted for you.</p></li>
+        <li><h3>See where it goes</h3><p>Get your totals, upcoming bills, limits and notifications.</p></li>
+    </ol>
+</section>
+
+<section>
+    <h2>Open any page in the demo</h2>
+    {{ ui.features(public=true) }}
+</section>
+
+<footer class="public-foot">FinAnalyzer is a student project. It is not a bank and cannot move money.</footer>
+{% endblock %}

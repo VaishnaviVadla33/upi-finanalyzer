@@ -10,9 +10,9 @@ os.environ["FIREBASE_KEY_PATH"] = "does-not-exist.json"
 os.environ["FIREBASE_CREDENTIALS_JSON"] = ""
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import app as finapp  # noqa: E402
-import demo_store  # noqa: E402
-import ledger  # noqa: E402
+import app  # noqa: E402, F401  (loads every feature)
+from features import account, receipts  # noqa: E402
+from shared import demo_store, ledger, server  # noqa: E402
 
 
 def entry(date, amount, kind="debit", category="Food", time="10:00"):
@@ -60,10 +60,10 @@ class LedgerTests(unittest.TestCase):
 class DemoTests(unittest.TestCase):
     def setUp(self):
         self.real = mock.MagicMock()
-        patcher = mock.patch.object(finapp, "real_db", self.real)
+        patcher = mock.patch.object(server, "real_db", self.real)
         patcher.start()
         self.addCleanup(patcher.stop)
-        self.client = finapp.app.test_client()
+        self.client = server.app.test_client()
         self.client.get("/demo")
 
     def test_demo_never_touches_the_real_database(self):
@@ -110,7 +110,7 @@ class DemoTests(unittest.TestCase):
             self.assertEqual(self.client.get("/demo", query_string={"to": target}).location, expected)
 
     def test_visitors_do_not_share_changes(self):
-        other = finapp.app.test_client()
+        other = server.app.test_client()
         other.get("/demo")
         self.client.delete("/api/account/entries", json={"confirm": "DELETE"})
         count = [c.get("/api/dashboard-data").get_json()["data"]["transaction_count"] for c in (self.client, other)]
@@ -118,9 +118,9 @@ class DemoTests(unittest.TestCase):
         self.assertGreater(count[1], 50)
 
     def test_demo_sends_no_email_and_no_cloud_requests(self):
-        with mock.patch.object(finapp.smtplib, "SMTP") as smtp, \
+        with mock.patch.object(server.smtplib, "SMTP") as smtp, \
                 mock.patch.dict(os.environ, {"SENDER_APP_PASSWORD": "x", "GEMINI_API_KEY": "x"}), \
-                mock.patch.object(finapp, "extract_transaction_details", return_value={}) as read:
+                mock.patch.object(receipts, "extract_transaction_details", return_value={}) as read:
             self.client.post("/api/group/demo-flat/invite-email", json={"email": "someone@example.com"})
             self.client.post("/api/send-savings-email", json={})
             self.client.post("/api/upload", data={"file": (__import__("io").BytesIO(b"x"), "a.png"), "allow_cloud": "true"})
@@ -133,7 +133,7 @@ class DemoTests(unittest.TestCase):
         self.real.collection.assert_called_with("users")
 
     def test_demo_link_does_not_replace_a_real_login(self):
-        client = finapp.app.test_client()
+        client = server.app.test_client()
         with client.session_transaction() as session:
             session["user_email"] = "real@example.com"
         client.get("/demo")
@@ -149,13 +149,13 @@ class RealAccountTests(unittest.TestCase):
 
     def setUp(self):
         self.store = demo_store.build_demo()
-        for patcher in (mock.patch.object(finapp, "real_db", self.store), mock.patch.object(finapp, "auth")):
+        for patcher in (mock.patch.object(server, "real_db", self.store), mock.patch.object(account, "auth")):
             self.auth = patcher.start()
             self.addCleanup(patcher.stop)
         self.auth.UserNotFoundError = type("UserNotFoundError", (Exception,), {})
 
     def login(self, email):
-        client = finapp.app.test_client()
+        client = server.app.test_client()
         with client.session_transaction() as session:
             session["user_email"] = email
             session["user_name"] = "Test"
@@ -178,14 +178,14 @@ class RealAccountTests(unittest.TestCase):
 
     def test_password_change_needs_the_current_password(self):
         users = self.store.collection("users").document("ravi@demo.example")
-        users.set({"password": finapp.hash_password("old-password")})
+        users.set({"password": account.hash_password("old-password")})
         self.auth.get_user_by_email.side_effect = self.auth.UserNotFoundError()
         client = self.login("ravi@demo.example")
         for body, expected in [({"current": "wrong", "new": "new-password"}, False),
                                ({"current": "old-password", "new": "short"}, False),
                                ({"current": "old-password", "new": "new-password"}, True)]:
             self.assertEqual(client.put("/api/account/password", json=body).get_json()["success"], expected)
-        self.assertTrue(finapp.verify_password("new-password", users.get().to_dict()["password"]))
+        self.assertTrue(account.verify_password("new-password", users.get().to_dict()["password"]))
 
     def test_deleting_entries_leaves_other_people_alone(self):
         self.login(demo_store.DEMO_EMAIL).delete("/api/account/entries", json={"confirm": "DELETE"})

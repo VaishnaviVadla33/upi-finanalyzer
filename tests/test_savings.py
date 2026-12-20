@@ -8,12 +8,10 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 os.environ["FIREBASE_KEY_PATH"] = "does-not-exist.json"
 os.environ["FIREBASE_CREDENTIALS_JSON"] = ""
 
-import app as app_module
-import ledger
-import notifications
-import planner
-import savings
-from tests.test_prepay import NOW, look, paid
+import app  # noqa: E402, F401  (loads every feature)
+from features import bills_and_plan, limits_and_notifications, savings  # noqa: E402
+from shared import ledger, server  # noqa: E402
+from tests.test_scan_and_pay import NOW, look, paid
 
 
 def move(kind, amount, day="2026-03-18", time="12:00:00"):
@@ -76,21 +74,21 @@ class MoneyTests(unittest.TestCase):
         self.assertEqual(ledger.account([], real, ledger.savings_moves(settings(late)))["now"], 5)
 
     def test_safe_to_spend_sets_savings_aside_once(self):
-        pool = lambda *moves: planner.make_plan([], settings(*moves), NOW)["safe"]["pool"]
+        pool = lambda *moves: bills_and_plan.make_plan([], settings(*moves), NOW)["safe"]["pool"]
         self.assertEqual((pool(), pool(move("in", 300)), pool(move("in", 700)), pool(move("out", 200))), (500, 500, 300, 700))
 
     def test_forecast_is_not_more_than_the_account(self):
         entries = [paid("Shop", 10, f"2026-03-{day:02d}") for day in range(1, 18)]
-        plan = planner.make_plan(entries, settings(real_balance={"amount": 10.0, "at": "2026-03-18 09:00"}), NOW)
+        plan = bills_and_plan.make_plan(entries, settings(real_balance={"amount": 10.0, "at": "2026-03-18 09:00"}), NOW)
         self.assertLessEqual(plan["forecast"]["keep"], 10)
 
     def test_limits_and_alerts_ignore_moves(self):
         limit = [{"id": "1", "name": "All", "type": "monthly", "limit": 100, "category": "all", "enabled": True}]
-        self.assertEqual(notifications.find_alerts([], settings(move("in", 900), spending_alerts=limit), NOW), [])
+        self.assertEqual(limits_and_notifications.find_alerts([], settings(move("in", 900), spending_alerts=limit), NOW), [])
 
     def test_spending_money_taken_out_is_not_overspending(self):
         entries = [paid("Shop", 1100, "2026-03-05")]
-        keys = lambda options: [a["key"] for a in notifications.find_alerts(entries, options, NOW)]
+        keys = lambda options: [a["key"] for a in limits_and_notifications.find_alerts(entries, options, NOW)]
         self.assertIn("over:2026-03", keys(settings()))
         self.assertNotIn("over:2026-03", keys(settings(move("in", 500, "2026-02-01"), move("out", 300))))
 
@@ -108,7 +106,7 @@ class OrderTests(unittest.TestCase):
 
 class SummaryTests(unittest.TestCase):
     def test_totals_months_and_year(self):
-        result = savings.summary(settings(move("in", 100, "2025-12-30"), move("in", 300, "2026-02-01"), move("out", 50, "2026-02-09"), move("in", 20)), NOW)
+        result = savings.savings_summary(settings(move("in", 100, "2025-12-30"), move("in", 300, "2026-02-01"), move("out", 50, "2026-02-09"), move("in", 20)), NOW)
         self.assertEqual((result["total"], result["put"], result["taken"], result["month"], result["year"], result["year_target"]), (370, 420, 50, 20, 270, 6000))
         self.assertEqual(result["months"][1], {"month": "2026-02", "in": 300, "out": 50})
         self.assertEqual([m["month"] for m in result["months"]], ["2026-03", "2026-02", "2025-12"])
@@ -116,8 +114,8 @@ class SummaryTests(unittest.TestCase):
 
 class RouteTests(unittest.TestCase):
     def setUp(self):
-        app_module.app.config["TESTING"] = True
-        self.client = app_module.app.test_client()
+        server.app.config["TESTING"] = True
+        self.client = server.app.test_client()
         self.client.get("/demo")
         self.start = self.data()["savings"]["total"]
 
@@ -155,7 +153,7 @@ class RouteTests(unittest.TestCase):
         self.assertEqual(self.data()["savings"]["total"], self.start)
 
     def test_needs_sign_in(self):
-        self.assertEqual(app_module.app.test_client().post("/api/savings", json={"kind": "in", "amount": 5}).status_code, 302)
+        self.assertEqual(server.app.test_client().post("/api/savings", json={"kind": "in", "amount": 5}).status_code, 302)
 
 
 if __name__ == "__main__":

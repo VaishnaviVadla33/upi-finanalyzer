@@ -1,0 +1,232 @@
+{% extends "base.html" %}
+{% block title %}Home - FinAnalyzer{% endblock %}
+
+{% block content %}
+<h1 class="visually-hidden">{{ (user_name or 'Your').split(' ')[0] }}{{ "'s money" if user_name else ' money' }}</h1>
+
+<div class="home">
+    <section class="hero" aria-labelledby="balanceLabel">
+        <div class="hero-top"><p id="balanceLabel">{{ ('Hi ' ~ user_name.split(' ')[0]) if user_name else 'Your money' }}</p>
+            <button class="btn small" type="button" id="setBalance" hidden></button></div>
+        <p class="balance" id="balance">…</p>
+        <div id="balanceNote"></div>
+        <dl class="hero-facts" id="todayFacts" hidden></dl>
+        <div class="hero-actions"><a class="btn main" href="/pay">{{ ui.icon('scan') }} Scan and pay</a><a class="btn" href="/upload">{{ ui.icon('add') }} Add receipt</a></div>
+    </section>
+
+    <section class="sheet" id="start" hidden>
+        <div class="sheet-head"><h2>Start here</h2></div>
+        <ol class="steps">
+            <li><h3>Add your first receipt</h3><p class="soft">Choose a payment screenshot, or type the payment in.</p><a class="btn small" href="/upload">Add a receipt</a></li>
+            <li><h3>Pick a savings goal</h3><p class="soft">Decide how much you want to keep each month.</p><a class="btn small" href="/settings#goal">Set a goal</a></li>
+            <li><h3>See where money goes</h3><p class="soft">Your charts appear once you have a few entries.</p><a class="btn small" href="/analytics">Open Stats</a></li>
+        </ol>
+    </section>
+
+    <nav class="shortcuts" aria-label="Shortcuts">
+        <a href="/group?add">{{ ui.icon('people') }}Split a bill</a><a href="/plan">{{ ui.icon('plan') }}Bills</a>
+        <a href="/map">{{ ui.icon('map') }}People</a><a href="/analytics">{{ ui.icon('chart') }}Charts</a>
+    </nav>
+
+    <div class="home-cols">
+        <div class="stack">
+            <section class="sheet" aria-labelledby="glanceTitle"><h2 id="glanceTitle">At a glance</h2><ul class="glance">
+                <li id="bill"></li><li id="alerts"></li><li id="groupRow"></li><li id="unspent" hidden></li></ul></section>
+            <section class="sheet" id="worth" hidden><div class="sheet-head"><h2>Was it worth it?</h2><a class="btn small" href="/worth">What it learned</a></div><div id="worthAsk"></div></section>
+            <section class="sheet"><div class="sheet-head"><h2 id="monthTitle">This month</h2><a class="btn small" href="/analytics">See charts</a></div><div id="month"></div></section>
+        </div>
+        <div class="stack">
+            <section class="sheet" id="savings"><div class="sheet-head"><h2>Savings</h2><a class="btn small" href="/settings#goal">Change goal</a></div><div class="savings" id="goal"></div></section>
+            <section class="sheet passbook" id="latest" hidden>
+                <div class="passbook-top"><h2>Latest payments</h2><a class="btn small" href="/history">See all</a></div>
+                <table class="ledger" id="ledger"></table>
+            </section>
+            <section class="sheet install" id="installCard" hidden aria-labelledby="installTitle">
+                <img src="{{ url_for('static', filename='img/icon-192.png') }}" alt="" width="52" height="52">
+                <div><h2 id="installTitle">Keep FinAnalyzer on your phone</h2><p class="soft small">It opens full screen from your home screen, like any other app.</p></div>
+                <div class="pay-buttons"><button class="btn main" type="button" data-install>Install</button><button class="btn" type="button" data-no-install>Not now</button></div>
+            </section>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(async () => {
+    const result = await api('/api/dashboard-data');
+    if (!result.success) {
+        byId('balance').textContent = '-';
+        fill('balanceNote', html`<p>${result.message}</p>`);
+        return;
+    }
+    const data = result.data, saved = data.savings;
+    const now = data.months.at(-1), before = data.months.at(-2), thisMonth = monthName(now.month);
+
+    byId('start').hidden = data.transaction_count > 0;
+    byId('latest').hidden = !data.transaction_count;
+    if (data.transaction_count) fill('ledger', html`<tbody>${data.recent_transactions.slice(0, 3).map(t => ledgerRow(t))}</tbody>`);
+    drawBalance(data, now);
+    drawToday(data);
+    drawMonth(data, now, before);
+    drawSavings(data, thisMonth);
+    drawUnspent(data.unspent, thisMonth);
+    byId('worth').hidden = !data.worth.length;
+    if (data.worth.length) askWorth('worthAsk', data.worth, given => fill('worthAsk', html`<p>${given ? 'Thanks. Your answers help it warn you before you pay.' : 'Done.'} The more it knows you, the less it asks.</p>`));
+
+    drawGlance(data);
+})();
+
+// ── At a glance: one line each, and each line opens its page ──
+const glanceRow = (url, mark, title, note, value = '', tone = '') => html`<a href="${url}">${mark}<span><b>${title}</b><small>${note}</small></span>${value ? html`<b class="num ${tone}">${value}</b>` : ''}</a>`;
+const glanceIcon = name => html`<i class="glance-icon">${icon(name)}</i>`;
+
+function drawGlance(data) {
+    const bill = data.plan.bills.find(b => b.late <= 10), over = data.triggered_alerts, close = data.closest_limit;
+    fill('bill', bill ? glanceRow('/plan', html`<span class="leaf" aria-hidden="true"><small>${monthName(bill.due.slice(0, 7))}</small><b>${Number(bill.due.slice(8))}</b></span>`,
+        bill.name, `Next bill, ${bill.late ? 'expected' : 'due'} ${dayName(bill.due)}`, money(bill.amount))
+        : glanceRow('/plan', glanceIcon('plan'), 'Bills', 'Rent and recharges appear after three payments'));
+    const period = { daily: 'today', weekly: 'this week', monthly: 'this month', yearly: 'this year' };
+    fill('alerts', !close ? glanceRow('/settings#alerts', glanceIcon('bell'), 'Set a spending limit', 'Get a warning before you spend too much')
+        : html`${glanceRow('/settings#alerts', glanceIcon('bell'), over.length > 1 ? `${over.length} limits are reached` : over.length ? `${over[0].name}: limit reached` : close.name,
+            over.length > 1 ? over.map(a => a.name).join(', ') : `${money(close.current)} of ${money(close.limit)} ${period[close.type] || ''}`, `${Math.round(close.percentage)}%`, over.length ? 'out' : '')}
+            <div class="meter ${over.length ? 'over' : ''}" aria-hidden="true"><i style="width:${Math.min(100, close.percentage)}%"></i></div>`);
+    drawGroups();
+}
+/** Loaded after the rest, so groups never slow Home down. */
+async function drawGroups() {
+    fill('groupRow', glanceRow('/group', glanceIcon('people'), 'Groups', 'Loading…'));
+    const result = await api('/api/groups');
+    const open = (result.groups || []).filter(g => !g.waiting && !g.archived), owed = Math.round(sum(open, g => g.owed * 100)) / 100, uneven = open.filter(g => g.owed);
+    fill('groupRow', !result.success ? glanceRow('/group', glanceIcon('people'), 'Groups', 'Could not load them just now')
+        : !open.length ? glanceRow('/group', glanceIcon('people'), 'Split bills with friends', 'See who owes whom')
+        : !uneven.length ? glanceRow('/group', glanceIcon('people'), 'Groups', 'Everyone is settled')
+        : glanceRow('/group', glanceIcon('people'), owed > 0 ? 'You get back' : owed < 0 ? 'You owe' : 'Groups', uneven.map(g => g.name).join(', '), owed ? money(Math.abs(owed)) : 'Even', owed > 0 ? 'in' : owed < 0 ? 'out' : ''));
+}
+
+// ── Balance ──
+function drawBalance(data, now) {
+    // People who only add payments they make would see a meaningless negative balance
+    const real = data.account, hasIncome = data.total_income > 0;
+    const short = real && real.now < 0;  // an account cannot go below zero, so the balance they set is out of date
+    const missingIn = !real && hasIncome && data.balance < 0;  // more went out than came in: some money in was never added
+    byId('balanceLabel').textContent = real ? 'In your account now' : hasIncome ? 'Balance of the entries you added' : 'Total of the payments you added';
+    byId('balance').textContent = missingIn ? 'Not known' : money(real ? Math.max(0, real.now) : hasIncome ? data.balance : data.total_expenses);
+    byId('setBalance').hidden = false;
+    byId('setBalance').textContent = real ? 'Update' : 'Set real balance';
+    byId('setBalance').onclick = () => askBalance(real);
+
+    if (!real) {
+        if (!hasIncome) return;
+        const fromNow = now.in - now.out - data.savings.month, earlier = data.balance - fromNow, name = monthName(now.month, true).split(' ')[0];
+        return fill('balanceNote', missingIn ? html`<p class="hero-alert"><b>Some money in is missing.</b> Your entries have ${money(-data.balance)} more going out than coming in. Press Set real balance to fix this.</p>`
+            : html`<p>${fromNow >= 0 ? `${money(fromNow)} left from ${name}, and ${money(earlier)} from earlier months` : `${name} has used ${money(-fromNow)} of your money from earlier months`}</p>`);
+    }
+    const [day, time] = real.at.split(' ');
+    const changes = [real.added && `${money(real.added)} in`, real.spent && `${money(real.spent)} out`,
+        real.saved > 0 ? `${money(real.saved)} moved to savings` : real.saved < 0 && `${money(-real.saved)} taken out of savings`].filter(Boolean);
+    fill('balanceNote', html`${short ? html`<p class="hero-alert"><b>This balance is out of date.</b> Your payments since then are ${money(-real.now)} more than you had, so some money came in that is not here. Press Update.</p>` : ''}
+        <details><summary>How this is counted</summary>
+            <p>You set ${money(real.amount)} on ${dayName(day)}, ${clock(time)}. ${changes.length ? `Since then: ${changes.join(', ')}.` : 'Payments after that change it.'} Older payments are already included.</p>
+            ${real.change_count ? html`<ul class="changes">${real.changes.map(c => html`<li><span>${c.name}<small>${dayName(c.date)}${c.time ? `, ${clock(c.time)}` : ''}</small></span><b>${c.amount > 0 ? '+' : '-'}${money(Math.abs(c.amount))}</b></li>`)}</ul>
+                <p>${real.change_count > real.changes.length ? `And ${real.change_count - real.changes.length} smaller. ` : ''}Not what your bank shows? Some payments were not added here. Press Update and type the real amount.</p>` : ''}
+            ${!short && Math.abs(real.missing) >= 1 ? html`<p>${money(Math.abs(real.missing))} ${real.missing > 0 ? 'left' : 'came into'} your account before then without an entry. You can add those receipts, or leave it: the balance stays right.</p>` : ''}</details>`);
+}
+
+function drawToday(data) {
+    const { safe } = data.plan, real = data.account, usual = safe.source === 'usual';
+    const fact = (label, value, note, url) => html`<a href="${url}"><dt>${label}</dt><dd>${value}</dd><small>${note}</small></a>`;
+    byId('todayFacts').hidden = !data.transaction_count;
+    const all = real && safe.left > real.now;
+    fill('todayFacts', html`${!safe.ready ? fact('Safe to spend today', '₹-', 'Set an amount for the month', '/plan')
+            : safe.short ? fact(usual ? 'Left for today' : 'Safe to spend today', '₹0', `${money(safe.short)} over ${usual ? 'your usual month' : 'this month’s plan'}`, '/plan')
+            : all ? fact('Safe to spend today', money(Math.max(0, real.now)), 'all that is in your account', '/plan')
+            : fact(usual ? 'Left for today' : 'Safe to spend today', money(Math.max(0, safe.left)), safe.left < 0 ? `${money(-safe.left)} over today’s ${money(safe.share)}` : usual ? 'to match your usual month' : 'after bills and savings', '/plan')}
+        ${fact('In savings', money(data.savings.total), data.savings.month > 0 ? `${money(data.savings.month)} added this month` : 'nothing added this month', '#savings')}`);
+}
+
+// ── This month ──
+function drawMonth(data, now, before) {
+    const moved = data.savings.month, left = now.in - now.out - moved, real = data.account;
+    byId('monthTitle').textContent = monthName(now.month, true);
+    fill('month', html`<dl class="pair"><div><dt>Money in</dt><dd class="in">${money(now.in)}</dd></div><div><dt>Money out</dt><dd class="out">${money(now.out)}</dd></div></dl>
+        ${now.in ? html`<div class="meter ${now.out > now.in ? 'over' : ''}" role="img" aria-label="${Math.round(now.out / now.in * 100)}% of the money that came in is spent"><i style="width:${Math.min(100, now.out / now.in * 100)}%"></i></div>` : ''}
+        <dl class="facts">
+            ${moved ? html`<div><dt>${moved > 0 ? 'Moved to savings' : 'Taken out of savings'}</dt><dd>${money(Math.abs(moved))}</dd></div>` : ''}
+            ${now.in && (!real || left <= real.now) ? html`<div><dt>${left < 0 ? 'More out than in' : `Left from ${monthName(now.month)}`}</dt><dd class="${left < 0 ? 'out' : ''}">${money(Math.abs(left))}</dd></div>` : ''}
+            <div><dt class="soft">Money out, all of ${monthName(before.month)}</dt><dd class="soft">${money(before.out)}</dd></div></dl>`);
+}
+
+// ── Payments they were warned about and did not make ──
+function drawUnspent(kept, thisMonth) {
+    byId('unspent').hidden = !kept.count;
+    fill('unspent', html`<button type="button" id="seeUnspent">${glanceIcon('tick')}<span><b>Not spent</b><small>After a warning, ${kept.month ? `in ${thisMonth}` : 'since you started'}</small></span><b class="num in">${money(kept.month || kept.total)}</b></button>`);
+    byId('seeUnspent').onclick = () => openDialog('Payments you did not make', html`
+        <p>You saw a warning on Scan and pay and pressed Not now. ${money(kept.month)} in ${thisMonth}, ${money(kept.total)} since you started.</p>
+        <p class="soft small">If you pay the same person within a day, that amount is taken off.</p>
+        <ul class="note-list">${kept.items.map(i => html`<li class="row"><span style="flex:1">${money(i.kept)} to ${i.name}<br><small class="soft">${dayName(i.at.slice(0, 10))}, ${clock(i.at.slice(11, 16))}</small></span>
+            <button class="btn small" type="button" data-remove="${i.id}" aria-label="Remove ${money(i.kept)} to ${i.name}">Remove</button></li>`)}</ul>`)
+        .addEventListener('click', async event => {
+            const button = event.target.closest('[data-remove]');
+            if (button && (await send(button, `/api/pay/not-now/${encodeURIComponent(button.dataset.remove)}`, 'DELETE')).success) location.reload();
+        });
+}
+
+// ── Savings ──
+function drawSavings(data, thisMonth) {
+    const goal = data.savings_progress, saved = data.savings, real = data.account;
+    fill('goal', html`${goal ? html`<div><p><b class="num">${money(Math.max(0, goal.current))}</b> saved of ${money(goal.target)} in ${thisMonth}</p>
+            <div class="meter"><i style="width:${Math.max(0, Math.min(100, goal.percentage))}%"></i></div>
+            <p class="soft small">${goal.status === 'achieved' ? 'You reached this month’s goal.' : `${money(goal.remaining)} to go.`}${goal.can_save ? ` You can still save ${money(goal.can_save)} this month.` : ''}</p>
+            ${goal.current < 0 ? html`<p class="soft small">You took out ${money(-goal.current)} more than you moved in this month.</p>` : ''}</div>`
+        : html`<p class="soft">Choose an amount to keep each month with Change goal.</p>`}
+        ${saved.moves.length ? html`<p><b class="num in">${money(saved.total)}</b> in savings now${saved.taken ? html`, <span class="soft">${money(saved.taken)} taken out so far</span>` : ''}</p>` : ''}
+        <div class="pay-buttons"><button class="btn main" type="button" id="moveIn">Move to savings</button>
+            ${saved.total > 0 ? html`<button class="btn" type="button" id="takeOut">Take out</button>` : ''}</div>
+        <div class="row">${saved.moves.length ? html`<button class="btn small" type="button" id="everyMonth">See every month</button>` : ''}
+            ${goal && !IS_DEMO ? html`<button class="btn small" type="button" id="emailGoal">Email me this</button>` : ''}</div>`);
+    byId('moveIn').onclick = () => askSavings('in', saved, real, real ? real.now : data.total_income > 0 ? data.balance : null);
+    if (byId('takeOut')) byId('takeOut').onclick = () => askSavings('out', saved, real);
+    if (byId('everyMonth')) byId('everyMonth').onclick = () => showSavings(saved);
+    if (byId('emailGoal')) byId('emailGoal').onclick = event => send(event.target, '/api/send-savings-email', 'POST', {});
+}
+
+function askSavings(kind, saved, real, most) {
+    const into = kind === 'in';
+    const dialog = openDialog(into ? 'Move to savings' : 'Take out of savings', html`<form class="form">
+        <p>${into ? 'Put the money anywhere you like, such as another account, a deposit or a piggy bank. Then note it here.' : `You have ${money(saved.total)} in savings.`}</p>
+        <div class="form-grid"><div class="field"><label for="saveAmount">Amount (₹)</label>
+                <input id="saveAmount" type="number" min="0.01" step="0.01" ${into ? '' : new Markup(`max="${saved.total}"`)} inputmode="decimal" required></div>
+            <div class="field"><label for="saveDate">Date</label><input id="saveDate" type="date" required value="${isoDay(new Date())}" max="${isoDay(new Date())}"></div></div>
+        <p class="soft small">${into ? 'This is not counted as spending. Do not add the receipt for this transfer too, or it will be.' : 'This goes back to your account. When you spend it, add that payment as usual.'}</p>
+        <div class="dialog-foot"><button class="btn" type="button" data-close>Cancel</button>
+            <button class="btn main" type="submit">${into ? 'Move to savings' : 'Take out'}</button></div></form>`);
+    dialog.querySelector('form').onsubmit = async event => {
+        event.preventDefault();
+        const button = event.submitter, amount = Number(byId('saveAmount').value), date = byId('saveDate').value;
+        if (into && most != null && amount > most && (!real || date >= real.at.slice(0, 10))) {
+            toast(`${real ? 'You have' : 'Your entries show'} ${money(Math.max(0, most))} in your account. If you have more, ${real ? 'update your' : 'set your real'} balance first.`, true);
+            return askBalance(real);
+        }
+        if ((await send(button, '/api/savings', 'POST', { kind, amount, date })).success) location.reload();
+    };
+    byId('saveAmount').focus();
+}
+
+function showSavings(saved) {
+    const dialog = openDialog('Your savings', html`
+        <table class="savings-months"><thead><tr><th>Month</th><th class="amount">Moved in</th><th class="amount">Taken out</th></tr></thead>
+            <tbody>${saved.months.map(m => html`<tr><td>${monthName(m.month, true)}</td><td class="amount in">${m.in ? money(m.in) : ''}</td><td class="amount out">${m.out ? money(m.out) : ''}</td></tr>`)}</tbody>
+            <tfoot><tr><td>All time</td><td class="amount in">${money(saved.put)}</td><td class="amount out">${money(saved.taken)}</td></tr></tfoot></table>
+        <p class="savings-total">In savings now: <b class="num">${money(saved.total)}</b><br><small class="soft">${money(saved.year)} added this year${saved.year_target ? ` of ${money(saved.year_target)}` : ''}</small></p>
+        <h3>Latest</h3>
+        <ul class="note-list">${saved.moves.map(m => html`<li class="row"><span style="flex:1">${money(m.amount)} ${m.kind === 'in' ? 'moved in' : 'taken out'}<br><small class="soft">${dayName(m.date)}</small></span>
+            <button class="btn small" type="button" data-undo="${m.id}">Undo</button></li>`)}</ul>`);
+    dialog.addEventListener('click', async event => {
+        const button = event.target.closest('[data-undo]');
+        if (button && (await send(button, `/api/savings/${encodeURIComponent(button.dataset.undo)}`, 'DELETE')).success) location.reload();
+    });
+}
+
+</script>
+{% endblock %}

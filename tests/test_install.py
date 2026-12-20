@@ -8,16 +8,17 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 os.environ["FIREBASE_KEY_PATH"] = "does-not-exist.json"
 os.environ["FIREBASE_CREDENTIALS_JSON"] = ""
 
-import app as app_module
-import demo_store
+import app  # noqa: E402, F401  (loads every feature)
+from features import account  # noqa: E402
+from shared import demo_store, server  # noqa: E402
 
 
 class InstallTests(unittest.TestCase):
     def setUp(self):
-        app_module.app.config["TESTING"] = True
-        self.client = app_module.app.test_client()
-        self.addCleanup(setattr, app_module, "real_db", app_module.real_db)
-        self.addCleanup(app_module.forget_attempts, "login", "me@example.com")
+        server.app.config["TESTING"] = True
+        self.client = server.app.test_client()
+        self.addCleanup(setattr, server, "real_db", server.real_db)
+        self.addCleanup(server.forget_attempts, "login", "me@example.com")
 
     def test_every_address_in_the_manifest_works(self):
         manifest = self.client.get("/static/manifest.json").get_json()
@@ -45,16 +46,16 @@ class InstallTests(unittest.TestCase):
         self.assertEqual(result["account"]["now"], 510)
 
     def test_signing_in_lasts_but_the_demo_does_not(self):
-        app_module.real_db = demo_store.MemoryStore()
-        app_module.real_db.collection("users").document("me@example.com").set({
-            "name": "Me", "email": "me@example.com", "password": app_module.hash_password("a-long-password"),
+        server.real_db = demo_store.MemoryStore()
+        server.real_db.collection("users").document("me@example.com").set({
+            "name": "Me", "email": "me@example.com", "password": account.hash_password("a-long-password"),
             "verified": True, "email_verified": True, "is_verified": True})
-        with mock.patch.object(app_module.auth, "get_user_by_email", side_effect=app_module.auth.UserNotFoundError("none")):
+        with mock.patch.object(account.auth, "get_user_by_email", side_effect=account.auth.UserNotFoundError("none")):
             response = self.client.post("/login", json={"email": "me@example.com", "password": "a-long-password"})
         self.assertTrue(response.get_json()["success"])
         self.assertIn("Expires=", response.headers["Set-Cookie"])
         self.assertIn("HttpOnly", response.headers["Set-Cookie"])
-        self.assertNotIn("Expires=", app_module.app.test_client().get("/demo").headers["Set-Cookie"])
+        self.assertNotIn("Expires=", server.app.test_client().get("/demo").headers["Set-Cookie"])
 
 
 if __name__ == "__main__":

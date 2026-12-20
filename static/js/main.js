@@ -80,7 +80,7 @@ function timeInput(id, name, value, attributes = '') {
 const isoDay = date => [date.getFullYear(), date.getMonth() + 1, date.getDate()].map(n => String(n).padStart(2, '0')).join('-');
 const plural = (count, word, many = `${word}s`) => `${count.toLocaleString('en-IN')} ${count === 1 ? word : many}`;
 const categoryLabel = name => ({ Food: 'Food and groceries', Utilities: 'Bills and recharges' }[name] || name);
-// The same rule as payee_key in payees.py
+// The same rule as payee_key in features/entries.py
 const payeeKey = name => name.toLowerCase().replace(/[\p{Z}\p{P}\p{S}\p{C}]/gu, '');
 const isOut = entry => entry.payment_type === 'debit';
 const sum = (rows, pick = row => row.amount) => rows.reduce((total, row) => total + pick(row), 0);
@@ -359,4 +359,34 @@ if (byId('toasts') && typeof ME !== 'undefined' && ME) {
             location.href = '/logout';
         }
     });
+}
+
+// ── "Worth it?" questions, on Home and on the Worth it page ──────────────────
+/** Shows one payment at a time from questions, saves each answer, then calls done(number answered). */
+function askWorth(holder, questions, done) {
+    let next = 0, given = 0;
+    const show = () => {
+        const q = questions[next];
+        if (!q) return done(given);
+        fill(holder, html`<div class="worth-ask"><p class="worth-what"><b class="num">${money(q.amount)}</b> to <b>${q.name}</b><br>
+                <span class="soft">${dayName(q.date)}${q.time ? `, ${clock(q.time)}` : ''}${questions.length > 1 ? ` (${next + 1} of ${questions.length})` : ''}</span></p>
+            <div class="pay-buttons"><button class="btn main" type="button" data-answer="yes">Worth it</button>
+                <button class="btn main regret" type="button" data-answer="no">Regret it</button>
+                <button class="btn" type="button" data-answer="skip">Skip</button></div></div>`);
+    };
+    document.getElementById(holder).onclick = async event => {
+        const button = event.target.closest('[data-answer]');
+        if (!button || button.disabled) return;
+        const all = document.querySelectorAll(`#${holder} button`);
+        all.forEach(b => { b.disabled = true; });  // a second tap would answer the next payment
+        const result = await api('/api/worth', 'POST', { id: questions[next].id, answer: button.dataset.answer });
+        if (!result.success) {
+            toast(result.message || 'Could not save that. Please try again.', true);
+            return all.forEach(b => { b.disabled = false; });
+        }
+        if (button.dataset.answer !== 'skip') given++;
+        next++;
+        show();
+    };
+    show();
 }
