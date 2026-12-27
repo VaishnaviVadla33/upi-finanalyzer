@@ -173,7 +173,7 @@ async function scan(byItself) {
     say('Scanning the QR...');
     await glide(QR, 120 + 16 * Math.hypot(place[0] - QR[0], place[1] - QR[1]));
     slot.classList.add('at-qr');
-    await wait(1050);
+    await wait(1400);
     slot.classList.remove('at-qr');
     await toStand();
     answer();
