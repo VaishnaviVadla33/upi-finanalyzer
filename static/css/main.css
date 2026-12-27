@@ -616,16 +616,14 @@ dialog hr { border: 0; border-top: 1px solid var(--rule); margin: 1.25rem 0; }
   .open-page::before { inset: 0 auto 0 0; width: 1.6rem; height: auto; border-top: 0; border-left: 2px dashed var(--foil); background: linear-gradient(90deg, rgb(13 19 48 / .28), transparent); }
 }
 
-/* Shortcuts are tickets, with a notch on both sides and a line to tear along */
+/* Shortcuts are tickets, with a notch on both sides and a line to tear along. All in the cover's colour */
 .tickets { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .6rem; filter: drop-shadow(0 6px 9px rgb(23 33 79 / .13)); }
-.tickets a { --notch: .42rem; --at: 3.4rem; --c: var(--action); display: grid; grid-template-rows: var(--at) auto; justify-items: center; align-items: center; background: linear-gradient(var(--c), var(--c)) top / 100% var(--at) no-repeat, var(--paper); color: var(--ink); text-decoration: none; font-size: .93rem; text-align: center; border-radius: .7rem; -webkit-mask: radial-gradient(circle var(--notch) at 0 var(--at), transparent 96%, #000) 0 0 / 51% 100% no-repeat, radial-gradient(circle var(--notch) at 100% var(--at), transparent 96%, #000) 100% 0 / 51% 100% no-repeat; mask: radial-gradient(circle var(--notch) at 0 var(--at), transparent 96%, #000) 0 0 / 51% 100% no-repeat, radial-gradient(circle var(--notch) at 100% var(--at), transparent 96%, #000) 100% 0 / 51% 100% no-repeat; transition: transform .15s; }
-.tickets a:nth-child(1) { --c: #7a2a7e; }
-.tickets a:nth-child(2) { --c: #23389a; }
-.tickets a:nth-child(3) { --c: #00633f; }
-.tickets a:nth-child(4) { --c: #a93f0d; }
-.tickets .icon { width: 1.75rem; height: 1.75rem; color: #fff; }
+.tickets a { --notch: .42rem; --at: 3.4rem; --c: var(--cover); display: grid; grid-template-rows: var(--at) auto; justify-items: center; align-items: center; background: linear-gradient(var(--c), var(--c)) top / 100% var(--at) no-repeat, var(--paper); color: var(--ink); text-decoration: none; font-size: .93rem; text-align: center; border-radius: .7rem; -webkit-mask: radial-gradient(circle var(--notch) at 0 var(--at), transparent 96%, #000) 0 0 / 51% 100% no-repeat, radial-gradient(circle var(--notch) at 100% var(--at), transparent 96%, #000) 100% 0 / 51% 100% no-repeat; mask: radial-gradient(circle var(--notch) at 0 var(--at), transparent 96%, #000) 0 0 / 51% 100% no-repeat, radial-gradient(circle var(--notch) at 100% var(--at), transparent 96%, #000) 100% 0 / 51% 100% no-repeat; transition: transform .18s; }
+:root[data-theme="dark"] .tickets a { --c: #26357c; }
+.tickets .icon { width: 1.75rem; height: 1.75rem; color: var(--foil); transition: transform .18s; }
 .tickets b { font-weight: 600; width: calc(100% - 1.2rem); padding: .55rem 0 .6rem; margin-top: 1px; border-top: 2px dashed var(--rule-strong); align-self: start; white-space: nowrap; }
-.tickets a:hover { transform: translateY(-3px) rotate(-1deg); }
+.tickets a:hover { transform: translateY(-4px); }
+.tickets a:hover .icon { transform: scale(1.15); }
 .tickets a:focus-visible { outline: 3px solid var(--foil); outline-offset: -5px; }
 
 /* A page of the month, one box for each day */
@@ -680,10 +678,11 @@ dialog hr { border: 0; border-top: 1px solid var(--rule); margin: 1.25rem 0; }
 .open-cover .btn:not(.main) { background: color-mix(in srgb, var(--cover) 88%, transparent); }
 .open-cover .btn:not(.main):hover { background: color-mix(in srgb, var(--cover) 80%, #fff); }
 @media (max-width: 45.99rem) { .torn .ledger tr:nth-child(n+4) { display: none; } .torn .ledger tr:nth-child(3) { border-bottom: 0; } }
-@media (max-width: 22rem) { .dial-text { margin-top: -4.9rem; } .dial-text > span { max-width: 5.5rem; font-size: .8rem; } .dial-text b { font-size: 1.6rem; } }
+@media (max-width: 22rem), (min-width: 46rem) and (max-width: 58rem) { .dial-text { margin-top: -4.9rem; } .dial-text > span { max-width: 5.5rem; font-size: .8rem; } .dial-text b { font-size: 1.6rem; } }
 
 /* ── First page: a bank book that opens ─────────────────────────────────── */
 .front { position: relative; display: grid; margin: 1.25rem 0 5rem; perspective: 2200px; border-radius: 1.3rem; box-shadow: 0 1px 0 4px var(--cover-deep), 0 40px 60px -30px rgb(13 19 48 / .6); }
+:root[data-theme="dark"] .front { --cover: #21307a; --cover-deep: #1a2662; box-shadow: 0 0 0 1px #44549f, 0 30px 50px -30px #000; }  /* lighter than the page, or the book disappears */
 .front::after { content: ""; position: absolute; z-index: 3; top: -.35rem; right: 2.2rem; width: 1.7rem; height: 5.2rem; background: linear-gradient(90deg, #d9a92f, var(--foil) 45%, #d9a92f); clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 82%, 0 100%); }  /* ribbon */
 .front-left, .promise { position: relative; isolation: isolate; overflow: hidden; background: var(--cover) radial-gradient(120% 90% at 0 0, rgb(255 255 255 / .1), transparent 60%); color: var(--cover-ink); }
 .front-left { border-radius: 1.3rem 1.3rem 0 0; padding: 2rem 1.4rem 2.2rem; display: grid; align-content: center; justify-items: start; gap: 1.2rem; }
@@ -732,6 +731,8 @@ dialog hr { border: 0; border-top: 1px solid var(--rule); margin: 1.25rem 0; }
 .front-cover { width: 100%; border: 0; isolation: isolate; display: grid; place-content: center; justify-items: center; gap: .5rem; text-align: center; padding: 1.5rem; background: var(--cover-deep); color: var(--cover-soft); }
 .front-cover b { font-size: clamp(2rem, 8vw, 2.7rem); font-weight: 800; font-stretch: 78%; color: var(--foil); line-height: 1.05; }
 .front-cover { box-shadow: 0 0 0 1px var(--cover-deep); }
+/* The stitched fold, so the closed book is clearly one book with two halves */
+.front .front-cover { border: 0 dashed color-mix(in srgb, var(--foil) 70%, transparent); border-top-width: 2px; }
 /* A folded corner shows the page below */
 .corner { position: absolute; right: 0; bottom: 0; width: 4.2rem; height: 4.2rem; background: linear-gradient(135deg, var(--foil) 0 calc(50% - 3px), #a87d16 calc(50% - 3px) 50%, var(--paper) 50%); border-top-left-radius: .7rem; box-shadow: -5px -5px 12px rgb(0 0 0 / .4); transition: width .3s, height .3s; }
 .front-cover:is(:hover, :focus-visible) .corner { width: 6rem; height: 6rem; }
@@ -806,6 +807,7 @@ dialog hr { border: 0; border-top: 1px solid var(--rule); margin: 1.25rem 0; }
   .front:not(.open) .turn:hover { transform: rotateY(-9deg); transition-duration: .5s; }
   .front-cover { border-radius: 0 1.3rem 1.3rem 0; }
   .turn-back { gap: 1.1rem; padding: 2.4rem 3.2rem; border-radius: 1.3rem 0 0 1.3rem; transform: rotateY(180deg); }
+  .front .front-cover { border-width: 0 0 0 2px; }
   .front::after { opacity: 0; transition: opacity .2s calc(var(--turn) - .2s); }
   .front.open::after { opacity: 1; transition-delay: 0s; }
 }
@@ -831,14 +833,11 @@ dialog hr { border: 0; border-top: 1px solid var(--rule); margin: 1.25rem 0; }
 .section-note { margin: -.8rem 0 1.2rem; }
 .peeks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .8rem; margin-bottom: 1.4rem; }
 .peek { display: grid; grid-template-rows: 9rem auto auto; align-content: start; gap: .15rem; padding: .8rem .8rem 1rem; background: var(--paper); color: var(--ink); text-decoration: none; border-radius: 1.2rem; box-shadow: var(--shadow); transition: transform .18s; }
-.peek:hover { transform: translateY(-5px) rotate(-.6deg); }
+.peek:hover { transform: translateY(-4px); }
 .peek > b { font-size: 1.1rem; line-height: 1.2; margin-top: .7rem; }
 .peek > span:last-child { color: var(--ink-soft); line-height: 1.35; font-size: .95rem; }
 .peek.wide { grid-column: span 2; }
-.peek-art { display: flex; flex-wrap: wrap; align-items: center; align-content: center; justify-content: center; gap: .5rem; border-radius: .8rem; padding: .7rem; overflow: hidden; background: color-mix(in srgb, var(--tone, var(--action)) 13%, var(--paper)); }
-.peek:nth-child(1), .peek:nth-child(6) { --tone: var(--out); }
-.peek:nth-child(2), .peek:nth-child(5) { --tone: var(--in); }
-.peek:nth-child(3) { --tone: var(--stamp); }
+.peek-art { display: flex; flex-wrap: wrap; align-items: center; align-content: center; justify-content: center; gap: .5rem; border-radius: .8rem; padding: .7rem; overflow: hidden; background: color-mix(in srgb, var(--ink) 9%, var(--paper)); }
 .peek-art .days { width: 100%; max-width: 25rem; margin: 0; }
 .peek-art .day { min-height: 1.95rem; background-color: var(--paper); }
 .peek-art .day.spent { background-color: color-mix(in srgb, var(--out) calc(12% + var(--v) * 60%), var(--paper)); }
