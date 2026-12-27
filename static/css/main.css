@@ -798,3 +798,4 @@ dialog hr { border: 0; border-top: 1px solid var(--rule); margin: 1.25rem 0; }
   .public section { margin-bottom: 3rem; }
 }
 @media (max-width: 57.99rem) { .front-left h1 { max-width: min(100%, 5.2em); } }
+@media (max-width: 24rem) { .front::after { height: 2.1rem; } .front-left { padding-top: 2.4rem; } }
