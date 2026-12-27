@@ -30,10 +30,10 @@ def main():
     email = input("Admin email: ").strip().lower()
     if not valid_email(email):
         sys.exit("That is not an email address. Nothing was changed.")
-    print("Now type a password with at least 12 characters. You will not see it while you type.")
+    print("Now type a password. You will not see it while you type.")
     password = getpass.getpass("Admin password: ")
-    if len(password) < 12:
-        sys.exit("That is too short. Nothing was changed.")
+    if not password.strip():
+        sys.exit("The password is empty. Nothing was changed.")
     if password != getpass.getpass("The same password again: "):
         sys.exit("The two passwords are different. Nothing was changed.")
 
