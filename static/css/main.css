@@ -577,7 +577,7 @@ dialog hr { border: 0; border-top: 1px solid var(--rule); margin: 1.25rem 0; }
 .open-book { display: grid; border-radius: calc(var(--round) * 1.25); box-shadow: var(--shadow); overflow: hidden; background: var(--paper); }
 .open-cover { display: flex; flex-direction: column; position: relative; isolation: isolate; overflow: hidden; border-radius: 0; box-shadow: none; }
 /* Flowing lines like those on a banknote. One picture is --wave wide and repeats, so sliding by that much never shows a jump */
-:is(.open-cover, .front-cover, .promise, .turn-back)::before { --wave: 50rem; content: ""; position: absolute; z-index: -1; left: 0; bottom: -1rem; width: calc(100% + var(--wave)); height: calc(var(--wave) * .375); background: url(../img/waves.svg) 0 0 / var(--wave) 100% repeat-x; opacity: .3; pointer-events: none; animation: flow 90s linear infinite; }
+:is(.open-cover, .front-left, .front-cover, .promise, .turn-back)::before { --wave: 50rem; content: ""; position: absolute; z-index: -1; left: 0; bottom: -1rem; width: calc(100% + var(--wave)); height: calc(var(--wave) * .375); background: url(../img/waves.svg) 0 0 / var(--wave) 100% repeat-x; opacity: .3; pointer-events: none; animation: flow 90s linear infinite; }
 /* Home: the lines cross the right corner on a slant, where no button or text hides them. --in is how far from the corner they start */
 .open-cover::before { --wave: 30rem; --in: 17.5rem; rotate: 45deg; transform-origin: 0 59%; left: calc(100% - var(--in) - 6rem); top: calc(-6rem - var(--wave) * .375 * .59); bottom: auto; width: calc(max(100%, 50rem) + var(--wave)); opacity: .42; }
 @keyframes flow { to { transform: translateX(calc(var(--wave) * -1)); } }
@@ -687,8 +687,9 @@ dialog hr { border: 0; border-top: 1px solid var(--rule); margin: 1.25rem 0; }
 .front::after { content: ""; position: absolute; z-index: 3; top: -.35rem; right: 2.2rem; width: 1.7rem; height: 5.2rem; background: linear-gradient(90deg, #d9a92f, var(--foil) 45%, #d9a92f); clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 82%, 0 100%); }  /* ribbon */
 .front-left, .promise { position: relative; isolation: isolate; overflow: hidden; background: var(--cover) radial-gradient(120% 90% at 0 0, rgb(255 255 255 / .1), transparent 60%); color: var(--cover-ink); }
 .front-left { border-radius: 1.3rem 1.3rem 0 0; padding: 2rem 1.4rem 2.2rem; display: grid; align-content: center; justify-items: start; gap: 1.2rem; }
-/* The left page has the round pattern of a banknote, the right one the flowing lines */
-.front-left::before { content: ""; position: absolute; z-index: -1; right: -11rem; bottom: -12rem; width: 34rem; aspect-ratio: 1; background: url(../img/rosette.svg) center / contain; opacity: .24; animation: turn 240s linear infinite; }
+.front-left::before { background-position: 100% 0; }  /* so the lines carry on across the fold */
+/* The round pattern of a banknote, in the book's top right corner */
+.seal { position: absolute; z-index: -1; right: -8rem; top: -9rem; width: 23rem; aspect-ratio: 1; background: url(../img/rosette.svg) center / contain; opacity: .26; animation: turn 240s linear infinite; }
 @keyframes turn { to { transform: rotate(1turn); } }
 .front-left h1 { font-size: clamp(3.1rem, 14vw, 5.6rem); font-weight: 800; font-stretch: 76%; line-height: .95; color: var(--foil); padding-bottom: .06em; }
 .front-left p { font-size: 1.15rem; max-width: 36ch; }
@@ -868,8 +869,8 @@ dialog hr { border: 0; border-top: 1px solid var(--rule); margin: 1.25rem 0; }
   :is(.front-left, .promise, .turn-back) .row { width: 100%; }
   .promise .btn { flex: 1 1 100%; }
   .front::after { right: 1rem; width: 1.35rem; height: 3.6rem; }
-  :is(.front-cover, .promise, .turn-back)::before { --wave: 34rem; }
-  .front-left::before { width: 26rem; right: -12rem; bottom: -11rem; }
+  :is(.front-left, .front-cover, .promise, .turn-back)::before { --wave: 34rem; }
+  .seal { width: 17rem; right: -7rem; top: -8rem; }
   .open-cover::before { --wave: 18rem; --in: 9.5rem; }
   .front { margin-bottom: 3rem; }
   .public section { margin-bottom: 3rem; }
