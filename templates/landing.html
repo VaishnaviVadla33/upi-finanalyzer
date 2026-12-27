@@ -2,46 +2,124 @@
 {% block title %}FinAnalyzer - Spending tracker for PhonePe{% endblock %}
 {% block top %}<a class="btn" href="{{ '/dashboard' if user_email else '/auth' }}">{{ 'Open my account' if user_email else 'Sign in' }}</a>{% endblock %}
 
+{% macro card(url, look, title, text) %}<a class="peek {{ look }}" href="{{ url_for('start_demo', to=url) }}"><span class="peek-art" aria-hidden="true">{{ caller() }}</span><b>{{ title }}</b><span>{{ text }}</span></a>{% endmacro %}
+
 {% block content %}
-<div class="opening">
-    <div class="opening-cover">
-        <h1>See where your PhonePe money goes</h1>
-        <p>Add payment screenshots. FinAnalyzer reads them, finds your bills and tells you when you spend too much.</p>
+<div class="front">
+    <div class="front-left">
+        <h1 class="foil">Check before you pay</h1>
+        <p>FinAnalyzer reads your PhonePe receipts, works out what is safe to spend, and warns you before you pay too much.</p>
         <div class="row"><a class="btn main" href="/demo">Look around the demo</a><a class="btn" href="/auth?tab=signup">Create an account</a></div>
         <p class="small">The demo has made-up payments and needs no sign-up.</p>
     </div>
-    <div class="opening-page">
-        <table class="ledger printing">
-            <caption>Example entries</caption>
-            <thead><tr><th>Date</th><th>Name</th><th class="amount">Money out</th><th class="amount">Money in</th></tr></thead>
-            <tbody>
-            {% for date, name, category, out, in in [
-                ('1 Dec', 'Brightwave Internship', 'Other', '', '₹18,000'),
-                ('2 Dec', 'Meena Tiffin Centre', 'Food and groceries', '₹120', ''),
-                ('3 Dec', 'Sunrise Hostel', 'Other', '₹6,500', ''),
-                ('4 Dec', 'City Metro', 'Transport', '₹60', ''),
-                ('7 Dec', 'FastNet Broadband', 'Bills and recharges', '₹589', ''),
-            ] %}
-            <tr style="--i:{{ loop.index0 }}"><td class="when">{{ date }}</td><td class="what"><b>{{ name }}</b><small>{{ category }}</small></td><td class="amount out">{{ out }}</td><td class="amount in">{{ in }}</td></tr>
-            {% endfor %}
-            </tbody>
-        </table>
+    <div class="front-right" id="try">
+        <h2>Can I buy this today?</h2>
+        <div class="buys" role="group" aria-label="Choose something to buy">
+            <button type="button" data-buy="120" aria-pressed="true">Lunch<b>₹120</b></button><button type="button" data-buy="340" aria-pressed="false">Movie<b>₹340</b></button><button type="button" data-buy="899" aria-pressed="false">Shoes<b>₹899</b></button>
+        </div>
+        <div class="dial">
+            <svg viewBox="0 0 220 122" aria-hidden="true"><path class="dial-ticks" pathLength="100" d="M14 110a96 96 0 0 1 192 0"/><path class="dial-track" d="M30 110a80 80 0 0 1 160 0"/><path class="dial-left" id="tryDial" pathLength="100" style="--part:69.4" d="M30 110a80 80 0 0 1 160 0"/></svg>
+            <span class="dial-text"><span>Left for today</span><b id="tryLeft">₹272</b></span>
+        </div>
+        <div class="verdict" role="status"><p class="stamp" id="tryStamp">It fits</p><p id="tryNote">You still have ₹272 for today.</p></div>
+        <p class="small soft">Example with ₹392 safe to spend today.</p>
     </div>
+    <div class="front-cover" aria-hidden="true"><b>FinAnalyzer</b><span>Spending tracker for PhonePe</span></div>
 </div>
 
-<section>
-    <h2>How it works</h2>
-    <ol class="steps">
-        <li><h3>Choose screenshots</h3><p>Pick up to 10 PhonePe receipts at once, or type a payment in.</p></li>
-        <li><h3>Check what was read</h3><p>Anything that could not be read is left blank and highlighted for you.</p></li>
-        <li><h3>See where it goes</h3><p>Get your totals, upcoming bills, limits and notifications.</p></li>
-    </ol>
+<section class="reader" id="reader">
+    <div class="reader-art" aria-hidden="true">
+        <div class="slip"><small>Transaction Successful</small><small>2 Dec, 1:05 pm</small><hr><small>Paid to</small><p><mark>Meena Tiffin Centre</mark><mark>₹120</mark></p><hr><small>UTR 000000000000</small><i class="beam"></i></div>
+    </div>
+    <div>
+        <h2>From a screenshot to your book</h2>
+        <ol class="steps">
+            <li><h3>Choose screenshots</h3><p>Pick up to 10 PhonePe receipts at once, or type a payment in.</p></li>
+            <li><h3>Check what was read</h3><p>Anything that could not be read is left blank and highlighted for you.</p></li>
+            <li><h3>See where it goes</h3><p>Get your totals, upcoming bills, limits and notifications.</p></li>
+        </ol>
+        <div class="sheet passbook torn">
+            <table class="ledger">
+                <caption class="visually-hidden">Example entries</caption>
+                <tbody>
+                {% for date, name, category, out, in in [
+                    ('1 Dec', 'Brightwave Internship', 'Other', '', '₹18,000'),
+                    ('2 Dec', 'Meena Tiffin Centre', 'Food and groceries', '₹120', ''),
+                    ('3 Dec', 'Sunrise Hostel', 'Other', '₹6,500', ''),
+                ] %}
+                <tr style="--i:{{ loop.index0 }}"><td class="when">{{ date }}</td><td class="what"><b>{{ name }}</b><small>{{ category }}</small></td><td class="amount {{ 'out' if out else 'in' }}">{{ out or '+' ~ in }}</td></tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
 </section>
 
 <section>
-    <h2>Open any page in the demo</h2>
-    {{ ui.features(public=true) }}
+    <h2>Look inside</h2>
+    <p class="soft section-note">Press a picture to open that page in the demo.</p>
+    <div class="peeks">
+        {% call card('/dashboard', 'wide', 'Your month, day by day', 'A stronger colour means you spent more that day.') %}
+            <span class="days">{% for v in [0.3, 0, 0.9, 0, 0, 0.15, 0.5, 0.55, 0.4, 0, 0.42, 0, 0, 0.12, 0.7, 0.2, 0, 0.1, 0, 0.4, 0.3] %}<i class="day {{ 'spent' if v else 'quiet' }}" style="--v:{{ v }}">{% if not v %}{{ ui.icon('tick') }}{% endif %}</i>{% endfor %}</span>
+        {% endcall %}
+        {% call card('/dashboard', '', 'Fill your savings jar', 'Pick a goal and watch it rise.') %}
+            <svg class="jar" viewBox="0 0 100 124"><clipPath id="jarShape"><path d="M22 26h56q14 8 14 24v52q0 16-16 16H24q-16 0-16-16V50q0-16 14-24z"/></clipPath>
+                <g clip-path="url(#jarShape)"><rect class="jar-glass" width="100" height="124"/><g class="jar-money" style="--rise:34px"><path d="M-100 28q12.500-6 25 0t25 0 25 0 25 0 25 0 25 0 25 0 25 0V130H-100z"/></g></g>
+                <path class="jar-line" d="M22 26h56q14 8 14 24v52q0 16-16 16H24q-16 0-16-16V50q0-16 14-24zM18 50v34"/><rect class="jar-lid" x="17" y="8" width="66" height="17" rx="4"/><text x="50" y="88">63%</text></svg>
+        {% endcall %}
+        {% call card('/worth', '', 'Learn what you regret', 'It warns you before the next one.') %}
+            <span class="stamp">Regret it</span><span class="stamp yes">Worth it</span>
+        {% endcall %}
+        {% call card('/map', '', 'See who you pay', 'Bigger coins mean more money.') %}
+            <svg class="coins" viewBox="0 0 200 120"><path d="M100 60L38 34M100 60L168 38M100 60L52 98M100 60L156 96"/><circle class="c1" cx="38" cy="34" r="24"/><circle class="c2" cx="168" cy="38" r="17"/><circle class="c3" cx="52" cy="98" r="13"/><circle class="c1" cx="156" cy="96" r="19"/><circle class="c0" cx="100" cy="60" r="21"/><text x="100" y="65">You</text></svg>
+        {% endcall %}
+        {% call card('/group', '', 'Split bills with friends', 'It works out who owes whom.') %}
+            <span class="owes"><i class="initial" style="--tint:#7a2a7e">R</i><b>₹240</b><i class="initial" style="--tint:#00633f">A</i></span><span class="owes"><i class="initial" style="--tint:#a93f0d">K</i><b>₹90</b><i class="initial" style="--tint:#00633f">A</i></span>
+        {% endcall %}
+        {% call card('/plan', 'wide', 'Bills, before they are due', 'Rent, subscriptions and 28-day recharges are found for you.') %}
+            {% for day, name, amount in [(3, 'Rent', '₹6,500'), (7, 'Internet', '₹589'), (19, 'Recharge', '₹299')] %}<span class="due-soon"><span class="leaf"><small>Jan</small><b>{{ day }}</b></span><span>{{ name }}<b>{{ amount }}</b></span></span>{% endfor %}
+        {% endcall %}
+    </div>
+    <details class="more"><summary>See every feature</summary>{{ ui.features(public=true) }}</details>
+</section>
+
+<section class="promise">
+    <h2 class="foil">Your money stays yours</h2>
+    <ul>
+        <li>{{ ui.icon('eye-off') }}<b>It never asks for your UPI PIN</b><span>You always pay inside PhonePe.</span></li>
+        <li>{{ ui.icon('tick') }}<b>It cannot move money</b><span>It only keeps a record and warns you.</span></li>
+        <li>{{ ui.icon('bin') }}<b>You can delete your entries</b><span>All of them, at any time, in Settings.</span></li>
+    </ul>
+    <div class="row"><a class="btn main" href="/demo">Look around the demo</a><a class="btn" href="/auth?tab=signup">Create an account</a></div>
 </section>
 
 <footer class="public-foot">FinAnalyzer is a student project. It is not a bank and cannot move money.</footer>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const TODAY = 392, buys = [...document.querySelectorAll('[data-buy]')];
+buys.forEach(button => button.onclick = () => {
+    const cost = Number(button.dataset.buy), left = TODAY - cost, part = Math.max(0, left) / TODAY * 100;
+    buys.forEach(b => b.setAttribute('aria-pressed', b === button));
+    byId('tryLeft').textContent = money(Math.max(0, left));
+    byId('tryDial').style.setProperty('--part', part.toFixed(1));
+    byId('tryDial').style.opacity = part ? 1 : 0;
+    byId('try').className = `front-right ${left < 0 ? 'over' : part < 25 ? 'low' : ''}`;
+    byId('tryStamp').textContent = left < 0 ? 'Too much' : part < 25 ? 'Just fits' : 'It fits';
+    byId('tryNote').textContent = left < 0 ? `This is ${money(-left)} more than today’s amount.` : `You still have ${money(left)} for today.`;
+    byId('tryStamp').getAnimations().forEach(a => { a.cancel(); a.play(); });
+});
+
+// The entries print when they come into view
+const reader = byId('reader'), book = reader.querySelector('.passbook');
+if ('IntersectionObserver' in window && book.getBoundingClientRect().top > innerHeight) {
+    reader.classList.add('waiting');
+    new IntersectionObserver((seen, watcher) => {
+        if (!seen.some(s => s.isIntersecting)) return;
+        reader.classList.replace('waiting', 'reading-now');
+        watcher.disconnect();
+    }, { threshold: .1 }).observe(book);
+}
+</script>
 {% endblock %}
