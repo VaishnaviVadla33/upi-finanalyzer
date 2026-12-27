@@ -576,9 +576,10 @@ dialog hr { border: 0; border-top: 1px solid var(--rule); margin: 1.25rem 0; }
 /* ── Home: the open passbook ────────────────────────────────────────────── */
 .open-book { display: grid; border-radius: calc(var(--round) * 1.25); box-shadow: var(--shadow); overflow: hidden; background: var(--paper); }
 .open-cover { display: flex; flex-direction: column; position: relative; isolation: isolate; overflow: hidden; border-radius: 0; box-shadow: none; }
-/* Line art like the rosette on a banknote */
-.open-cover::before { content: ""; position: absolute; z-index: -1; right: -7.5rem; top: -6.5rem; width: 24rem; aspect-ratio: 1; background: url(../img/rosette.svg) center / contain; opacity: .3; animation: turn 240s linear infinite; }
-@keyframes turn { to { transform: rotate(1turn); } }
+/* Flowing lines like those on a banknote. One picture is --wave wide and repeats, so sliding by that much never shows a jump */
+:is(.open-cover, .front-left, .front-cover, .promise, .turn-back)::before { --wave: 50rem; content: ""; position: absolute; z-index: -1; left: 0; bottom: -1rem; width: calc(100% + var(--wave)); height: calc(var(--wave) * .375); background: url(../img/waves.svg) 0 0 / var(--wave) 100% repeat-x; opacity: .3; pointer-events: none; animation: flow 90s linear infinite; }
+.open-cover::before { --wave: 32rem; bottom: -2.2rem; }  /* stays below the text under the balance */
+@keyframes flow { to { transform: translateX(calc(var(--wave) * -1)); } }
 .open-cover h1 { font-size: 1.35rem; margin-bottom: .35rem; }
 .open-cover .hero-actions { margin-top: auto; padding-top: 1.1rem; }
 .open-cover .balance { width: fit-content; max-width: 100%; }
@@ -665,7 +666,6 @@ dialog hr { border: 0; border-top: 1px solid var(--rule); margin: 1.25rem 0; }
 .torn::after { content: ""; position: absolute; inset: 100% 0 auto; height: .55rem; margin-top: -1px; background: conic-gradient(from -45deg at bottom, var(--paper) 90deg, transparent 0) 50% 0 / 1.1rem .55rem repeat-x; }
 @media (max-width: 40rem) {
   .hero.open-cover { padding: 1.1rem 1.1rem 1.25rem; }
-  .open-cover::before { width: 19rem; right: -7rem; top: -5rem; }
   .tickets { gap: .45rem; }
   .tickets a { font-size: .84rem; }
   .tickets b { width: calc(100% - .8rem); }
@@ -686,7 +686,7 @@ dialog hr { border: 0; border-top: 1px solid var(--rule); margin: 1.25rem 0; }
 .front::after { content: ""; position: absolute; z-index: 3; top: -.35rem; right: 2.2rem; width: 1.7rem; height: 5.2rem; background: linear-gradient(90deg, #d9a92f, var(--foil) 45%, #d9a92f); clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 82%, 0 100%); }  /* ribbon */
 .front-left, .promise { position: relative; isolation: isolate; overflow: hidden; background: var(--cover) radial-gradient(120% 90% at 0 0, rgb(255 255 255 / .1), transparent 60%); color: var(--cover-ink); }
 .front-left { border-radius: 1.3rem 1.3rem 0 0; padding: 2rem 1.4rem 2.2rem; display: grid; align-content: center; justify-items: start; gap: 1.2rem; }
-:is(.front-left, .front-cover, .promise)::before { content: ""; position: absolute; z-index: -1; right: -11rem; bottom: -12rem; width: 34rem; aspect-ratio: 1; background: url(../img/rosette.svg) center / contain; opacity: .24; animation: turn 240s linear infinite; }
+.front-left::before { background-position: 100% 0; }  /* so the lines carry on across the fold */
 .front-left h1 { font-size: clamp(3.1rem, 14vw, 5.6rem); font-weight: 800; font-stretch: 76%; line-height: .95; color: var(--foil); padding-bottom: .06em; }
 .front-left p { font-size: 1.15rem; max-width: 36ch; }
 .front-left .small { font-size: .95rem; color: var(--cover-soft); }
@@ -727,7 +727,6 @@ dialog hr { border: 0; border-top: 1px solid var(--rule); margin: 1.25rem 0; }
 .front-cover { width: 100%; border: 0; isolation: isolate; display: grid; place-content: center; justify-items: center; gap: .5rem; text-align: center; padding: 1.5rem; background: var(--cover-deep); color: var(--cover-soft); }
 .front-cover b { font-size: clamp(2rem, 8vw, 2.7rem); font-weight: 800; font-stretch: 78%; color: var(--foil); line-height: 1.05; }
 .front-cover { box-shadow: 0 0 0 1px var(--cover-deep); }
-.front-cover::before { right: auto; bottom: auto; left: 50%; top: 50%; margin: -17rem; }  /* a seal in the middle */
 /* A folded corner shows the page below */
 .corner { position: absolute; right: 0; bottom: 0; width: 4.2rem; height: 4.2rem; background: linear-gradient(135deg, var(--foil) 0 calc(50% - 3px), #a87d16 calc(50% - 3px) 50%, var(--paper) 50%); border-top-left-radius: .7rem; box-shadow: -5px -5px 12px rgb(0 0 0 / .4); transition: width .3s, height .3s; }
 .front-cover:is(:hover, :focus-visible) .corner { width: 6rem; height: 6rem; }
@@ -735,8 +734,8 @@ dialog hr { border: 0; border-top: 1px solid var(--rule); margin: 1.25rem 0; }
 .front-cover:hover .btn { background: #ffd564; }
 .front-cover:focus-visible { outline: 3px solid var(--foil); outline-offset: -8px; }
 .turn-back { display: grid; align-content: center; gap: 1.6rem; isolation: isolate; color: var(--cover-ink); background: var(--cover) radial-gradient(110% 90% at 100% 100%, rgb(255 255 255 / .12), transparent 60%); box-shadow: 0 0 0 1px var(--cover); }
-/* The same line art as the first page, now from the other corner, inside a gold frame */
-.turn-back::before { content: ""; position: absolute; z-index: -1; left: -13rem; top: -15rem; width: 34rem; aspect-ratio: 1; background: url(../img/rosette.svg) center / contain; opacity: .24; animation: turn 240s linear infinite reverse; }
+/* The same lines as the first page, now along the top, inside a gold frame */
+.turn-back::before { bottom: auto; top: -2rem; opacity: .2; }
 .turn-back .frame { position: absolute; inset: 1.1rem; border: 1px solid color-mix(in srgb, var(--foil) 55%, transparent); border-radius: .8rem; pointer-events: none; }
 .turn-back h2 { font-size: clamp(2.6rem, 4.4vw, 3.6rem); font-weight: 800; font-stretch: 76%; line-height: 1; color: var(--foil); }
 .turn-back .soft { color: var(--cover-soft); }
@@ -866,7 +865,7 @@ dialog hr { border: 0; border-top: 1px solid var(--rule); margin: 1.25rem 0; }
   :is(.front-left, .promise, .turn-back) .row { width: 100%; }
   .promise .btn { flex: 1 1 100%; }
   .front::after { right: 1rem; width: 1.35rem; height: 3.6rem; }
-  :is(.front-left, .promise)::before { width: 26rem; right: -12rem; bottom: -11rem; }
+  :is(.front-left, .front-cover, .promise, .turn-back)::before { --wave: 34rem; }
   .front { margin-bottom: 3rem; }
   .public section { margin-bottom: 3rem; }
 }
