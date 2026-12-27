@@ -51,8 +51,6 @@ in-memory copy, so the demo never reads or writes the real database, sends email
 - **Groups**: split a bill equally, by amount or by parts, also with people who have no account; see who owes whom, settle in few payments, and keep personal entries private unless a member shares them
 - **Settings**: savings goal, daily to yearly limits, name, password, light or dark, delete all entries
 
-The exact rules behind every feature are in the [guide](docs/README.md).
-
 ## Technology Stack
 
 - **Backend**: Flask, Firestore, Firebase Auth (password reset), PBKDF2 password hashing
@@ -175,11 +173,11 @@ The application will be available at `http://localhost:5000`
 ## Deployment
 
 Render builds the `Dockerfile` (Python 3.11 with Tesseract, served by gunicorn) from the `deployment` branch. Docker is not needed on
-your own computer. The settings, limits and checklist are in [Putting the app online](docs/deployment.md).
+your own computer.
 
 ## Project Structure
 
-Each feature has the same name in its code, page and test. The full list is in [Where is everything?](docs/PROJECT_MAP.md)
+Each feature has the same name in its code, page and test.
 
 ```
 app.py          Starts the app and loads the features
@@ -189,7 +187,6 @@ templates/      One page per feature
 static/         Theme (css), page scripts (js), icons
 tests/          python -m unittest discover -s tests
 tools/          Run by hand: measure receipt reading, make a notification key or the admin password
-docs/           A guide for each feature
 ```
 
 ## API Documentation

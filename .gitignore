@@ -10,6 +10,9 @@ gcp-key.json
 samples/
 uploads/
 
+# Kept on my computer only
+docs/
+
 # Made by Python and the editor
 venv/
 __pycache__/

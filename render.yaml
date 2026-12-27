@@ -1,4 +1,4 @@
-# The secret values are typed on Render, never here. The list is explained in docs/deployment.md
+# The secret values are typed on Render, never here.
 services:
   - type: web
     name: upi-finanalyzer

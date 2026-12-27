@@ -1,8 +1,8 @@
 """
 FinAnalyzer starts here: python app.py
 
-Each feature has one file in features/, named like its page in templates/ and its guide in docs/.
-Importing a feature adds its pages to the app. The map of the whole project is docs/PROJECT_MAP.md.
+Each feature has one file in features/, named like its page in templates/ and its test in tests/.
+Importing a feature adds its pages to the app.
 """
 import os
 
