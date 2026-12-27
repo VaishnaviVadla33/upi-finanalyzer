@@ -6,6 +6,10 @@ Turn PhonePe payment screenshots into a clear picture of where your money goes, 
 
 Visit the live application: [https://upi-finanalyzer.onrender.com/](https://upi-finanalyzer.onrender.com/)
 
+<img src="static/img/app-home.png" alt="Home: balance, safe to spend and savings" width="260"> <img src="static/img/app-stats.png" alt="Stats: where the money went" width="260">
+
+The pictures show made-up payments.
+
 ## Try it without an account
 
 Open `/demo`. It has six months of made-up payments and a sample group. Each visitor gets a private
@@ -58,18 +62,17 @@ The exact rules behind every feature are in the [guide](docs/README.md).
 
 ### Deployment
 - **Platform**: Render
-- **Containerization**: Docker
-- **CI/CD**: Automated deployment from GitHub
+- **Container**: Docker, with gunicorn
 
 ## Installation & Setup
 
 ### Prerequisites
 
-- Python 3.8 or higher
+- Python 3.11
 - Tesseract OCR
 - Firebase Project with Firestore and Authentication enabled
 - Git
-- Gmail account (for email notifications)
+- Gmail account (optional, for email notifications)
 
 ### Local Development Setup
 
@@ -130,13 +133,15 @@ sudo apt-get install tesseract-ocr
 Create a `.env` file in the project root:
 
 ```env
+# Keeps people signed in. Make one with: python -c "import secrets; print(secrets.token_hex(32))"
+SECRET_KEY=your-long-random-key
+
 # Firebase Admin SDK
 FIREBASE_KEY_PATH=FIREBASE_CREDENTIALS.json
 
 # Firebase Client Configuration (from Firebase Console > Project Settings > General)
 FIREBASE_API_KEY=your_api_key_here
 FIREBASE_AUTH_DOMAIN=your-project.firebaseapp.com
-FIREBASE_DATABASE_URL=https://your-project-default-rtdb.firebaseio.com
 FIREBASE_PROJECT_ID=your-project-id
 FIREBASE_STORAGE_BUCKET=your-project.appspot.com
 FIREBASE_MESSAGING_SENDER_ID=123456789012
@@ -167,49 +172,10 @@ python app.py
 
 The application will be available at `http://localhost:5000`
 
-## Docker Deployment
+## Deployment
 
-### Using Docker Compose
-
-```bash
-# Build and run
-docker-compose up --build
-
-# Run in detached mode
-docker-compose up -d
-
-# Stop containers
-docker-compose down
-```
-
-### Using Docker Directly
-
-```bash
-# Build image
-docker build -t finanalyzer .
-
-# Run container
-docker run -p 5000:5000 --env-file .env finanalyzer
-```
-
-## Deployment to Render
-
-The application is configured for automatic deployment to Render.
-
-### Steps:
-
-1. Fork this repository to your GitHub account
-2. Create a new Web Service on [Render](https://render.com/)
-3. Connect your GitHub repository
-4. Configure the following:
-   - **Branch**: `deployment`
-   - **Build Command**: (handled by Dockerfile)
-   - **Start Command**: (handled by Dockerfile)
-5. Add environment variables from your `.env` file
-6. Add `FIREBASE_CREDENTIALS.json` as a secret file at path `/etc/secrets/FIREBASE_CREDENTIALS.json`
-7. Deploy
-
-The application will automatically redeploy on every push to the deployment branch.
+Render builds the `Dockerfile` (Python 3.11 with Tesseract, served by gunicorn) from the `deployment` branch. Docker is not needed on
+your own computer. The settings, limits and checklist are in [Putting the app online](docs/deployment.md).
 
 ## Project Structure
 
@@ -222,9 +188,8 @@ shared/         Used by all features: database and sign-in (server), sums (ledge
 templates/      One page per feature
 static/         Theme (css), page scripts (js), icons
 tests/          python -m unittest discover -s tests
-tools/          Run by hand: measure receipt reading, make a test receipt or a notification key
+tools/          Run by hand: measure receipt reading, make a test receipt, a notification key or the admin password
 docs/           A guide for each feature
-old_files/      From the first version, not used
 ```
 
 ## API Documentation
@@ -314,16 +279,6 @@ enabled for real receipts. To test safely, create a made-up one: `python tools/m
 - Payment type (Credit/Debit)
 - Automatic category detection
 
-### Preprocessing Pipeline
-1. Image conversion to grayscale
-2. Contrast enhancement
-3. Noise reduction
-4. Text extraction with Tesseract
-5. Rupee symbol normalization (handles OCR misreads)
-6. Context-aware amount extraction
-7. Name cleaning (removes emojis, artifacts, phone numbers)
-8. Category classification based on keywords
-
 ## Troubleshooting
 
 ### Common Issues
@@ -347,24 +302,10 @@ enabled for real receipts. To test safely, create a made-up one: `python tools/m
 
 Set `FLASK_DEBUG=true` in `.env`, then start the app again.
 
-## Performance Optimization
+## Security
 
-- Transaction data is cached for faster dashboard loading
-- Firestore queries are optimized with proper indexing
-- Images are processed asynchronously to prevent blocking
-- Static assets are minified for production
-- Database queries use field filters for efficiency
-
-## Security Best Practices
-
-- All sensitive data is stored in environment variables
-- Firebase credentials are never committed to version control
-- Passwords are hashed using PBKDF2 with salt
-- Session tokens expire after inactivity
-- Input validation on all user-submitted data
-- HTTPS enforced in production
-- CORS configured for API endpoints
-
-## Contributing
-
-We welcome contributions to FinAnalyzer!
+- Settings and keys are read from environment variables. Keys never go into the repository
+- Passwords are stored as PBKDF2 codes with a salt. Wrong tries are limited
+- Pausing or removing an account ends its sign-ins on every device
+- The database refuses anyone who does not come through the server
+- Error messages never show private details

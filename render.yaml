@@ -1,14 +1,32 @@
+# The secret values are typed on Render, never here. The list is explained in docs/deployment.md
 services:
   - type: web
     name: upi-finanalyzer
-    env: docker
-    dockerfilePath: ./Dockerfile
-    plan: starter
-    region: oregon
+    runtime: docker
+    plan: free
+    region: oregon  # cannot be changed after the service is made
     branch: deployment
-    envVars:
-      - key: FLASK_ENV
-        value: production
-      - key: FLASK_DEBUG
-        value: false
     healthCheckPath: /
+    envVars:
+      - key: SECRET_KEY
+        sync: false
+      - key: FIREBASE_API_KEY
+        sync: false
+      - key: FIREBASE_AUTH_DOMAIN
+        sync: false
+      - key: FIREBASE_PROJECT_ID
+        sync: false
+      - key: FIREBASE_STORAGE_BUCKET
+        sync: false
+      - key: FIREBASE_MESSAGING_SENDER_ID
+        sync: false
+      - key: FIREBASE_APP_ID
+        sync: false
+      - key: FIREBASE_MEASUREMENT_ID
+        sync: false
+      - key: VAPID_PRIVATE_KEY
+        sync: false
+      - key: ADMIN_EMAIL
+        sync: false
+      - key: ADMIN_PASSWORD_HASH
+        sync: false

@@ -178,6 +178,14 @@ class Changes(AdminTestCase):
         self.assertTrue(self.login(client=client)["success"])
         self.assertEqual(client.get("/settings").status_code, 200)
 
+    def test_a_sign_in_at_the_very_moment_of_pausing_ends_too(self):
+        client, now = server.app.test_client(), time.time()
+        with mock.patch.object(server.time, "time", return_value=now):  # computer clocks move in small steps, so times can be equal
+            self.login(client=client)
+            self.assertEqual(client.get("/settings").status_code, 200)
+            server.end_sessions(RAVI)
+            self.assertEqual(client.get("/settings").status_code, 302)
+
     def test_temporary_password_replaces_the_old_one_everywhere(self):
         client = server.app.test_client()
         self.login(client=client)

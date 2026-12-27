@@ -155,17 +155,16 @@ def send_email_notification(to_email, subject, body):
 
 
 def email_ready():
-    return bool(os.getenv('SENDER_APP_PASSWORD', '').strip())
+    return bool(os.getenv('SENDER_EMAIL', '').strip() and os.getenv('SENDER_APP_PASSWORD', '').strip())
 
 
 def deliver_email(to_email, subject, body):
     """Send one email with Gmail. Runs outside a request too, so the caller must rule out demo visitors."""
     try:
-        SENDER_EMAIL = os.getenv('SENDER_EMAIL', 'baluvadla444@gmail.com')
-        SENDER_PASSWORD = os.getenv('SENDER_APP_PASSWORD', '').strip()
-        
-        if not SENDER_PASSWORD:
+        if not email_ready():
             return False
+        SENDER_EMAIL = os.environ['SENDER_EMAIL'].strip()
+        SENDER_PASSWORD = os.environ['SENDER_APP_PASSWORD'].strip()
         
         msg = MIMEText(body)
         msg['Subject'] = subject
@@ -262,7 +261,7 @@ def stop_ended_sessions():
             _ended.clear()
         _ended[email] = (time.time(), ended_at if isinstance(ended_at, (int, float)) else 0)
         ended_at = _ended[email][1]
-    if ended_at > session.get('since', 0):
+    if ended_at and ended_at >= session.get('since', 0):  # equal counts too: clocks move in small steps
         for key in ('user_email', 'user_name', 'since', 'temporary_password'):
             session.pop(key, None)
 

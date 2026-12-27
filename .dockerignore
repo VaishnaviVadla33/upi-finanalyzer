@@ -1,70 +1,21 @@
-# Git
-.git
-.gitignore
-
-# Not needed to run
-old_files/
-samples/
-
-# Documentation
-*.md
-docs/
-
-# Environment files
+# Private: never goes into the image
 .env
-.env.local
-.env.*.local
-
-# Virtual environment
-venv/
-env/
-ENV/
-
-# Python cache
-__pycache__/
-*.pyc
-*.pyo
-*.pyd
-.Python
-*.so
-
-# IDE
-.vscode/
-.idea/
-*.swp
-*.swo
-
-# OS
-.DS_Store
-.DS_Store?
-._*
-Thumbs.db
-
-# Logs
-*.log
-logs/
-
-# Node modules (if any)
-node_modules/
-
-# Coverage
-.coverage
-htmlcov/
-
-# Temporary files
-*.tmp
-*.temp
-
-# Build artifacts
-build/
-dist/
-*.egg-info/
-
-# Firebase credentials (should be set via env vars)
+.env.*
 FIREBASE_CREDENTIALS.json
 firebase-key.json
 serviceAccountKey.json
+samples/
 
-# Uploads (will be created at runtime)
-uploads/*
-!uploads/.gitkeep
+# Not needed to run
+.git
+.gitignore
+.github/
+.vscode/
+venv/
+docs/
+tests/
+tools/
+*.md
+**/__pycache__/
+*.pyc
+*.log

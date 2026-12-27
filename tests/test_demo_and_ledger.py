@@ -119,7 +119,7 @@ class DemoTests(unittest.TestCase):
 
     def test_demo_sends_no_email_and_no_cloud_requests(self):
         with mock.patch.object(server.smtplib, "SMTP") as smtp, \
-                mock.patch.dict(os.environ, {"SENDER_APP_PASSWORD": "x", "GEMINI_API_KEY": "x"}), \
+                mock.patch.dict(os.environ, {"SENDER_EMAIL": "app@example.com", "SENDER_APP_PASSWORD": "x", "GEMINI_API_KEY": "x"}), \
                 mock.patch.object(receipts, "extract_transaction_details", return_value={}) as read:
             self.client.post("/api/group/demo-flat/invite-email", json={"email": "someone@example.com"})
             self.client.post("/api/send-savings-email", json={})

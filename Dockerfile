@@ -1,57 +1,21 @@
-# Use Ubuntu base image for better package availability
-FROM ubuntu:22.04
+# Render builds this. Docker is needed because Tesseract is a program, not a Python package.
+FROM python:3.11-slim-bookworm
 
-# Set working directory
-WORKDIR /app
-
-# Prevent interactive prompts during package installation
-ENV DEBIAN_FRONTEND=noninteractive
-
-# Install Python and system dependencies including Tesseract OCR
-RUN apt-get update && apt-get install -y \
-    python3 \
-    python3-pip \
-    python3-dev \
-    tesseract-ocr \
-    tesseract-ocr-eng \
-    tesseract-ocr-script-latn \
-    libtesseract-dev \
-    libgl1-mesa-glx \
-    libglib2.0-0 \
-    libsm6 \
-    libxext6 \
-    libxrender-dev \
-    libgomp1 \
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-eng \
     && rm -rf /var/lib/apt/lists/*
 
-# Create symlink for python command
-RUN ln -s /usr/bin/python3 /usr/bin/python
+# One thread per receipt is faster on a small server
+ENV OMP_THREAD_LIMIT=1 PYTHONUNBUFFERED=1
 
-# Set Tesseract environment variables
-ENV TESSDATA_PREFIX=/usr/share/tesseract-ocr/4.00/tessdata/
-
-# Copy requirements first for better caching
+WORKDIR /app
 COPY requirements.txt .
-
-# Install Python dependencies
 RUN pip install --no-cache-dir -r requirements.txt
-
-# Copy application code
 COPY . .
 
-# Create uploads directory
-RUN mkdir -p uploads
-
-# Set environment variables
-ENV PYTHONPATH=/app
-ENV TESSDATA_PREFIX=/usr/share/tesseract-ocr/5/tessdata/
-
-# Expose port
-EXPOSE 5000
-
-# Create a non-root user
-RUN useradd -m -u 1000 appuser && chown -R appuser:appuser /app
+# Render's secret files can be read by group 1000
+RUN useradd --uid 1000 appuser
 USER appuser
 
-# Run the application
-CMD ["python", "app.py"]
+# Keep one worker: demo data and the limits on attempts live in its memory
+CMD ["sh", "-c", "exec gunicorn app:app --bind 0.0.0.0:${PORT:-5000} --workers 1 --threads 8 --timeout 120"]

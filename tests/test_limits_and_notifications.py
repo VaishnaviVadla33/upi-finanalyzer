@@ -135,7 +135,7 @@ class AccountTests(unittest.TestCase):
         self.store = demo_store.MemoryStore()
         self.thread = mock.MagicMock()
         for patcher in (mock.patch.object(server, "real_db", self.store), mock.patch.object(limits_and_notifications, "run_later", self.thread),
-                        mock.patch.dict(os.environ, {"SENDER_APP_PASSWORD": "x", "VAPID_PRIVATE_KEY": KEY})):
+                        mock.patch.dict(os.environ, {"SENDER_EMAIL": "app@example.com", "SENDER_APP_PASSWORD": "x", "VAPID_PRIVATE_KEY": KEY})):
             patcher.start()
             self.addCleanup(patcher.stop)
         self.client = server.app.test_client()
