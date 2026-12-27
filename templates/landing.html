@@ -30,14 +30,21 @@
         <button class="turn-side front-cover" type="button" id="openBook"><b>There is something inside</b><i class="btn"><span class="wide-only">Click here to open</span><span class="touch-only">Tap here to open</span></i><i class="corner"></i></button>
         <div class="turn-side turn-back" id="backPage" inert>
             <i class="frame"></i>
-            <h2>How it decides</h2>
-            <ul>
-                <li><b class="stamp fits">It fits</b><span>Enough is left for the rest of today.</span></li>
-                <li><b class="stamp just">Just fits</b><span>Less than a quarter of today’s amount is left.</span></li>
-                <li><b class="stamp much">Too much</b><span>It costs more than what is left for today.</span></li>
-            </ul>
-            <p class="soft">In the app, it uses your own entries, bills and limits.</p>
-            <div class="row"><a class="btn main" href="/demo">Look around the demo</a><a class="btn" href="/auth?tab=signup">Create an account</a></div>
+            <h2>See who you pay</h2>
+            {# Coin area shows the money and line width the number of payments, as on the real map #}
+            <svg class="pay-map" viewBox="0 0 440 262" role="group" aria-label="Example map of payments">
+                {% set coins = [('Hostel', 6500, 1, 92, 100, 58, 184), ('Supermarket', 2400, 6, 345, 72, 35, 130), ('Tiffin shop', 1440, 12, 340, 196, 27, 246), ('Metro', 600, 10, 195, 214, 18, 254), ('Recharge', 299, 1, 206, 42, 13, 20)] %}
+                {% for name, amount, times, x, y, r, label in coins %}<path d="M215 128L{{ x }} {{ y }}" stroke-width="{{ 1.5 + times * 0.4 }}"/>{% endfor %}
+                <circle class="me" cx="215" cy="128" r="25"/><text class="me" x="215" y="134">You</text>
+                {% for name, amount, times, x, y, r, label in coins %}
+                <g role="button" tabindex="0" aria-pressed="{{ 'true' if loop.first else 'false' }}" data-note="{{ name }}: ₹{{ '{:,}'.format(amount) }} in {{ times }} payment{{ '' if times == 1 else 's' }}" aria-label="{{ name }}, ₹{{ '{:,}'.format(amount) }}">
+                    <rect x="{{ x - 62 }}" y="{{ [y - r, label - 18] | min }}" width="124" height="{{ [y + r, label + 6] | max - [y - r, label - 18] | min }}"/>
+                    <circle cx="{{ x }}" cy="{{ y }}" r="{{ r }}"/><circle class="edge" cx="{{ x }}" cy="{{ y }}" r="{{ r * 0.82 }}"/><text x="{{ x }}" y="{{ label }}">{{ name }}</text>
+                </g>
+                {% endfor %}
+            </svg>
+            <p class="pay-note"><b id="payNote" role="status">Hostel: ₹6,500 in 1 payment</b><span class="soft">Bigger coins mean more money. Press one. These are examples.</span></p>
+            <div class="row"><a class="btn main" href="{{ url_for('start_demo', to='/map') }}">See the full map</a><a class="btn" href="/auth?tab=signup">Create an account</a></div>
         </div>
     </div>
 </div>
@@ -85,8 +92,8 @@
         {% call card('/worth', '', 'Learn what you regret', 'It warns you before the next one.') %}
             <span class="stamp">Regret it</span><span class="stamp yes">Worth it</span>
         {% endcall %}
-        {% call card('/map', '', 'See who you pay', 'Bigger coins mean more money.') %}
-            <svg class="coins" viewBox="0 0 200 120"><path d="M100 60L38 34M100 60L168 38M100 60L52 98M100 60L156 96"/><circle class="c1" cx="38" cy="34" r="24"/><circle class="c2" cx="168" cy="38" r="17"/><circle class="c3" cx="52" cy="98" r="13"/><circle class="c1" cx="156" cy="96" r="19"/><circle class="c0" cx="100" cy="60" r="21"/><text x="100" y="65">You</text></svg>
+        {% call card('/analytics', '', 'Your money in charts', 'By month, category and time of day.') %}
+            <svg class="bars" viewBox="0 0 200 120">{% for up, down in [(70, 48), (88, 74), (62, 40), (96, 58)] %}<rect class="b1" x="{{ 14 + loop.index0 * 46 }}" y="{{ 108 - up }}" width="16" height="{{ up }}" rx="3"/><rect class="b2" x="{{ 32 + loop.index0 * 46 }}" y="{{ 108 - down }}" width="16" height="{{ down }}" rx="3"/>{% endfor %}<path d="M6 109h188"/></svg>
         {% endcall %}
         {% call card('/group', '', 'Split bills with friends', 'It works out who owes whom.') %}
             <span class="owes"><i class="initial" style="--tint:#7a2a7e">R</i><b>₹240</b><i class="initial" style="--tint:#00633f">A</i></span><span class="owes"><i class="initial" style="--tint:#a93f0d">K</i><b>₹90</b><i class="initial" style="--tint:#00633f">A</i></span>
@@ -131,6 +138,15 @@ function seePages() {
 }
 byId('openBook').onclick = () => turnBook(true);
 byId('closeBook').onclick = () => turnBook(false);
+
+const coins = [...document.querySelectorAll('.pay-map g')];
+coins.forEach(coin => {
+    coin.onclick = () => {
+        coins.forEach(c => c.setAttribute('aria-pressed', c === coin));
+        byId('payNote').textContent = coin.dataset.note;
+    };
+    coin.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); coin.onclick(); } };
+});
 
 const TODAY = 392, buys = [...document.querySelectorAll('[data-buy]')];
 buys.forEach(button => button.onclick = () => {

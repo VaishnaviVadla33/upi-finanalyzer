@@ -740,12 +740,20 @@ dialog hr { border: 0; border-top: 1px solid var(--rule); margin: 1.25rem 0; }
 .turn-back .frame { position: absolute; inset: 1.1rem; border: 1px solid color-mix(in srgb, var(--foil) 55%, transparent); border-radius: .8rem; pointer-events: none; }
 .turn-back h2 { font-size: clamp(2.6rem, 4.4vw, 3.6rem); font-weight: 800; font-stretch: 76%; line-height: 1; color: var(--foil); }
 .turn-back .soft { color: var(--cover-soft); }
-.turn-back ul { display: grid; gap: 1.3rem; }
-.turn-back li { display: grid; grid-template-columns: 9.5rem minmax(0, 1fr); align-items: center; gap: 1.2rem; font-size: 1.1rem; }
-.turn-back .stamp { justify-self: start; opacity: 1; font-size: 1.4rem; background: #f9faf4; box-shadow: 0 0 0 .25rem #f9faf4, 0 8px 16px rgb(0 0 0 / .35); }
-.turn-back .fits { color: #00633f; }
-.turn-back .just { color: #a93f0d; transform: rotate(4deg); }
-.turn-back .much { color: #a3231d; }
+.pay-map { width: 100%; max-width: 32rem; justify-self: center; }
+.pay-map path { stroke: color-mix(in srgb, var(--foil) 55%, transparent); }
+.pay-map text { text-anchor: middle; font-size: 16px; font-weight: 600; fill: var(--cover-ink); }
+.pay-map circle { fill: var(--foil); transition: fill .2s; }
+.pay-map .edge { fill: none; stroke: #17214f; stroke-opacity: .4; stroke-width: 1.5; stroke-dasharray: 2 3; }
+.pay-map circle.me { fill: var(--cover-deep); stroke: var(--cover-ink); stroke-width: 2; }
+.pay-map rect { fill: transparent; }  /* makes small coins easy to press */
+.pay-map g { cursor: pointer; }
+.pay-map g:focus { outline: 0; }
+.pay-map g:focus-visible circle:not(.edge) { stroke: #fff; stroke-width: 5; paint-order: stroke; }
+.pay-map g:is(:hover, [aria-pressed=true]) circle:not(.edge) { fill: #fff; }
+.pay-map g[aria-pressed=true] text { fill: var(--foil); }
+.pay-note { display: grid; gap: .2rem; }
+.pay-note b { font-size: 1.3rem; }
 .public { overflow-x: clip; }  /* the page comes towards you while it turns, and must not widen the screen */
 /* Phones: a book bound across the middle. The lower page turns up, like a notepad, so both halves are the same height */
 @media (max-width: 57.99rem) {
@@ -755,6 +763,8 @@ dialog hr { border: 0; border-top: 1px solid var(--rule); margin: 1.25rem 0; }
   .front.open .turn { transform: rotateX(180deg); }
   .front-cover, .front-right { border-radius: 0 0 1.3rem 1.3rem; }
   .turn-back { padding: 1.7rem 1.6rem; border-radius: 1.3rem 1.3rem 0 0; transform: rotateX(180deg); }
+  .turn-back { gap: .9rem; }
+  .pay-map { height: 12rem; }
   .front-right { padding: 1.3rem 1.1rem 1rem; gap: .55rem; }
   .front-right .dial svg { width: min(100%, 15rem); }
   .front-right .dial-text { margin-top: -4.1rem; }
@@ -771,9 +781,11 @@ dialog hr { border: 0; border-top: 1px solid var(--rule); margin: 1.25rem 0; }
   .turn-back { gap: .9rem; padding-inline: 1.3rem; grid-template-columns: minmax(0, 1fr); }
   .turn-back .frame { inset: .5rem; }
   .turn-back h2 { font-size: 2.3rem; }
-  .turn-back ul { gap: .95rem; }
-  .turn-back li { grid-template-columns: 6.9rem minmax(0, 1fr); gap: .7rem; font-size: .98rem; line-height: 1.3; }
-  .turn-back .stamp { font-size: 1.1rem; padding: .15rem .55rem; }
+  .pay-map { height: auto; max-height: 14.5rem; }
+  .pay-map text { font-size: 19px; }
+  .pay-note { line-height: 1.3; }
+  .pay-note b { font-size: 1.15rem; }
+  .pay-note .soft { font-size: .92rem; }
   :is(.front-left, .turn-back) .row { flex-wrap: nowrap; align-items: stretch; gap: .5rem; }
   .front :is(.front-left, .turn-back) .btn { flex: 1 1 auto; padding-inline: .3rem; font-size: .88rem; white-space: nowrap; }
 }
@@ -787,7 +799,7 @@ dialog hr { border: 0; border-top: 1px solid var(--rule); margin: 1.25rem 0; }
   .front.open .turn { transform: rotateY(-180deg); }
   .front:not(.open) .turn:hover { transform: rotateY(-9deg); transition-duration: .5s; }
   .front-cover { border-radius: 0 1.3rem 1.3rem 0; }
-  .turn-back { padding: 3rem 3.2rem; border-radius: 1.3rem 0 0 1.3rem; transform: rotateY(180deg); }
+  .turn-back { gap: 1.1rem; padding: 2.4rem 3.2rem; border-radius: 1.3rem 0 0 1.3rem; transform: rotateY(180deg); }
   .front::after { opacity: 0; transition: opacity .2s calc(var(--turn) - .2s); }
   .front.open::after { opacity: 1; transition-delay: 0s; }
 }
@@ -827,13 +839,10 @@ dialog hr { border: 0; border-top: 1px solid var(--rule); margin: 1.25rem 0; }
 .peek-art .jar { height: 7.6rem; width: auto; }
 .peek-art .stamp { font-size: 1.35rem; opacity: 1; color: var(--bad-text); }
 .peek-art .stamp.yes { color: var(--in-text); transform: rotate(5deg); }
-.coins { width: 100%; max-height: 100%; }
-.coins path { stroke: var(--rule-strong); stroke-width: 1.5; }
-.coins .c0 { fill: var(--cover); stroke: var(--foil); stroke-width: 2; }
-.coins .c1 { fill: var(--out); }
-.coins .c2 { fill: var(--in); }
-.coins .c3 { fill: var(--stamp); }
-.coins text { text-anchor: middle; font-size: 14px; font-weight: 700; fill: var(--foil); }
+.bars { width: 100%; max-height: 100%; }
+.bars path { stroke: var(--rule-strong); stroke-width: 1.5; }
+.bars .b1 { fill: var(--in); }
+.bars .b2 { fill: var(--out); }
 .owes { display: flex; align-items: center; gap: .4rem; width: 100%; justify-content: center; }
 .owes .initial { font-style: normal; }
 .owes b { flex: 0 1 5rem; text-align: center; border-bottom: 2px dashed var(--rule-strong); font-variant-numeric: tabular-nums; }
