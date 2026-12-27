@@ -749,6 +749,7 @@ dialog hr { border: 0; border-top: 1px solid var(--rule); margin: 1.25rem 0; }
 @keyframes shade-shut { 50% { opacity: .24; } }
 .front-cover { width: 100%; border: 0; isolation: isolate; display: grid; place-content: center; justify-items: center; gap: .5rem; text-align: center; padding: 1.5rem; background: var(--cover-deep); color: var(--cover-soft); }
 .front-cover b { font-size: clamp(2rem, 8vw, 2.7rem); font-weight: 800; font-stretch: 78%; color: var(--foil); line-height: 1.05; }
+.tease { max-width: 19rem; font-size: 1.1rem; line-height: 1.5; color: var(--cover-ink); text-wrap: balance; }
 .front-cover { box-shadow: 0 0 0 1px var(--cover-deep); }
 /* The fold is a groove, not a line */
 .groove { position: absolute; inset: 0 0 auto; height: 1.4rem; background: linear-gradient(rgb(0 0 0 / .5), transparent); }
