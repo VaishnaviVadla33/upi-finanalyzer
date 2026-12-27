@@ -66,7 +66,7 @@
         <section class="sheet" id="password">
             <h2>Password</h2><br>
             {% if demo %}<p class="soft">The demo has no password. You can change yours here once you have an account.</p>
-            {% else %}<form class="form" id="passwordForm">
+            {% else %}{% if session.temporary_password %}<p class="message">You signed in with a temporary password. Choose your own now.</p><br>{% endif %}<form class="form" id="passwordForm">
                 {{ ui.password('currentPassword', 'Current password', 'current-password') }}
                 {{ ui.password('newPassword', 'New password', 'new-password', 'At least 8 characters.') }}
                 <button class="btn">Change password</button>
@@ -84,7 +84,8 @@
     </section>
 
     <section class="sheet" id="data">
-        <h2>Your data</h2><p class="soft">Download a copy for a spreadsheet, or delete every entry with your goal, savings, limits, plan and remembered categories. Your account and groups stay.</p><br>
+        <h2>Your data</h2><p class="soft">Download a copy for a spreadsheet, or delete every entry with your goal, savings, limits, plan and remembered categories. Your account and groups stay.</p>
+        <p class="soft">The admin page shows the person who runs FinAnalyzer your name, email, sign-in dates and total balance. It never shows them your payments.</p><br>
         <div class="row"><button class="btn" type="button" id="download">{{ ui.icon('download') }} Download all entries</button>
             <button class="btn danger" type="button" id="deleteAll">{{ ui.icon('bin') }} Delete all entries</button></div>
     </section>

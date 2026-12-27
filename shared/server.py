@@ -3,6 +3,7 @@ Shared by every feature: the Flask app, the database, sign-in checks, limits, em
 
 A feature file imports what it needs from here. Nothing here may import a feature.
 """
+import hashlib
 import json
 import os
 import re
@@ -230,6 +231,42 @@ def leave_demo_for_real_account():
         session.clear()
 
 
+_ended, SESSION_CHECK = {}, 60  # seconds between looking in the database for each person
+
+
+def ended_sessions(email):
+    """The database record that ends someone's sign-ins. It is named by a code, so no email stays after an account is removed."""
+    return real_db.collection('ended_sessions').document(hashlib.sha256(email.encode()).hexdigest())
+
+
+def end_sessions(email):
+    """Sign this person out everywhere. Sign-ins after this moment work as usual."""
+    now = time.time()
+    ended_sessions(email).set({'at': now})
+    _ended[email] = (now, now)
+
+
+@app.before_request
+def stop_ended_sessions():
+    """A sign-in lasts 30 days in the browser, so removing or pausing an account must end it here."""
+    email = session.get('user_email')
+    if not email or is_demo() or real_db is None or request.endpoint == 'static':
+        return
+    checked_at, ended_at = _ended.get(email, (0, 0))
+    if time.time() - checked_at > SESSION_CHECK:
+        try:
+            ended_at = (ended_sessions(email).get().to_dict() or {}).get('at')
+        except Exception as e:
+            print(f"Checking a sign-in failed: {type(e).__name__}")  # a short database problem must not sign everyone out
+        if len(_ended) > 5000:
+            _ended.clear()
+        _ended[email] = (time.time(), ended_at if isinstance(ended_at, (int, float)) else 0)
+        ended_at = _ended[email][1]
+    if ended_at > session.get('since', 0):
+        for key in ('user_email', 'user_name', 'since', 'temporary_password'):
+            session.pop(key, None)
+
+
 @app.context_processor
 def page_defaults():
     return {'demo': is_demo(), 'categories': ledger.CATEGORIES, 'user_email': session.get('user_email', '')}
@@ -250,7 +287,7 @@ def add_headers(response):
     response.headers['X-Content-Type-Options'] = 'nosniff'
     response.headers['X-Frame-Options'] = 'DENY'
     response.headers['Referrer-Policy'] = 'same-origin'  # reset links carry a code in their address
-    if request.path.startswith('/api/'):
+    if request.path.startswith(('/api/', '/admin')):
         response.headers['Cache-Control'] = 'no-store'
     elif request.endpoint == 'static' and 'v' in request.args:
         response.headers['Cache-Control'] = 'public, max-age=31536000, immutable'

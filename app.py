@@ -8,7 +8,7 @@ import os
 
 from shared.server import app
 from features import (  # noqa: F401  (importing them is what adds their pages)
-    account, bills_and_plan, entries, group_expenses, groups, home, limits_and_notifications, receipts, savings,
+    account, admin, bills_and_plan, entries, group_expenses, groups, home, limits_and_notifications, receipts, savings,
     scan_and_pay, stats, worth_it,
 )
 

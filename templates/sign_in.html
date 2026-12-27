@@ -59,11 +59,11 @@ function connect(id, url, values, then) {
         event.submitter.disabled = true;
         const result = await api(url, 'POST', values());
         event.submitter.disabled = false;
-        if (result.success && then) return then();
+        if (result.success && then) return then(result);
         say(result.message || 'Something went wrong. Please try again.', !result.success);
     };
 }
-const open = () => { location.href = '/dashboard'; };
+const open = result => { location.href = result.next || '/dashboard'; };
 connect('signin', '/login', () => ({ email: byId('loginEmail').value, password: byId('loginPassword').value }), open);
 connect('signup', '/register', () => ({ name: byId('signupName').value, email: byId('signupEmail').value, password: byId('signupPassword').value }), open);
 connect('forgot', '/api/forgot-password', () => ({ email: byId('forgotEmail').value }));

@@ -880,3 +880,41 @@ dialog hr { border: 0; border-top: 1px solid var(--rule); margin: 1.25rem 0; }
 @media (max-width: 57.99rem) { .front-left h1 { max-width: min(100%, 5.2em); } }
 @media (max-width: 24rem) { .front::after { height: 2.1rem; } .front-left { padding-top: 2.2rem; } .front :is(.front-left, .turn-back) .btn { flex: 1 1 0; white-space: normal; } }
 @media (min-width: 40.01rem) { .touch-only { display: none; } }
+
+/* ── Admin ──────────────────────────────────────────────────────────────── */
+.public :is(.admin-top, .admin-users) { margin-bottom: var(--gap); }
+.admin-top { display: grid; gap: 1.3rem; background: var(--cover) radial-gradient(120% 90% at 100% 0, rgb(255 255 255 / .1), transparent 60%); color: var(--cover-ink); border-radius: calc(var(--round) * 1.25); padding: 1.6rem 1.5rem; box-shadow: var(--shadow); }
+:root[data-theme="dark"] .admin-top { background-color: #1c2a66; }
+.admin-top h1 { color: var(--foil); }
+.admin-top p, .admin-top dt { color: var(--cover-soft); }
+.admin-top dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
+.admin-top dl div { display: flex; flex-direction: column; justify-content: space-between; border-top: 2px dashed rgb(240 194 75 / .5); padding-top: .5rem; }
+.admin-top dt { font-size: .92rem; line-height: 1.25; }
+.admin-top dd { font: 600 2rem/1.2 var(--print); }
+.admin-tools { display: grid; gap: .8rem; margin-bottom: .9rem; }
+.users li { display: grid; grid-template-columns: 2.4rem minmax(0, 1fr) auto; gap: .7rem .8rem; align-items: center; padding: .9rem 0; border-bottom: 1px solid var(--rule); }
+.users .initial { font-style: normal; }
+.user-who { line-height: 1.3; overflow-wrap: anywhere; }
+.user-who :is(b, span) { display: block; }
+.user-who span { color: var(--ink-soft); font-size: .92rem; }
+.users .tag { display: inline-block; margin: .25rem .3rem 0 0; padding: .05rem .5rem; border: 1px solid currentColor; border-radius: .35rem; color: var(--stamp); font-size: .82rem; font-style: normal; font-weight: 600; }
+.users .tag.bad { color: var(--bad-text); }
+.users dl { grid-column: 1 / -1; grid-row: 2; display: grid; grid-template-columns: repeat(3, auto); justify-content: space-between; gap: .5rem; line-height: 1.3; }
+.users dt { color: var(--ink-soft); font-size: .84rem; }
+.users dd { font-size: .95rem; }
+.user-balance { text-align: right; }
+.user-balance dd { font-weight: 700; font-size: 1.05rem; }
+.admin-users > .row { margin-top: 1rem; }
+.user-part { border-top: 1px solid var(--rule); padding-top: 1rem; margin-top: 1rem; }
+.user-part p { margin: .15rem 0 .7rem; }
+.new-password { font: 600 1.5rem/1.4 var(--print); text-align: center; padding: .9rem .5rem; margin: 1rem 0; border: 2px dashed var(--rule-strong); border-radius: .7rem; background: var(--paper-shade); user-select: all; }
+.admin-log li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 1rem; padding: .5rem 0; border-bottom: 1px solid var(--rule); overflow-wrap: anywhere; }
+.admin-log li:last-child { border: 0; }
+@media (min-width: 46rem) {
+  .admin-tools { grid-template-columns: minmax(0, 1fr) 15rem auto; align-items: end; }
+  .admin-top dl { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+@media (min-width: 60rem) {
+  .users li { grid-template-columns: auto minmax(0, 1fr) minmax(24rem, auto) auto; }
+  .users dl { grid-column: auto; grid-row: auto; grid-template-columns: 7.5rem 7.5rem 8.5rem; }
+}

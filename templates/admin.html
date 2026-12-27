@@ -1,0 +1,196 @@
+{% extends "base_public.html" %}
+{% block title %}Admin - FinAnalyzer{% endblock %}
+{% block top %}{% if signed_in %}<form method="post" action="/admin/sign-out"><button class="btn">Sign out</button></form>{% endif %}{% endblock %}
+
+{% block content %}
+{% if not signed_in %}
+<div class="entry narrow"><div class="entry-form">
+    <h1>Admin</h1>
+    {% if ready %}
+    <p class="soft">Only for the person who runs FinAnalyzer. This is not your normal account.</p>
+    <p class="message bad" id="message" role="status" hidden></p>
+    <form class="form" id="signin">
+        <div class="field"><label for="email">Admin email</label><input type="email" id="email" autocomplete="username" required></div>
+        {{ ui.password('password', 'Admin password', 'current-password') }}
+        <button class="btn main">Sign in</button>
+    </form>
+    {% else %}
+    <p>The admin sign-in is not set up yet. In the project folder, run <code>python tools/make_admin_password.py</code> and restart the app.</p>
+    {% endif %}
+</div></div>
+{% else %}
+<section class="admin-top">
+    <div><h1 class="foil">People using FinAnalyzer</h1><p>You see a total balance, never their payments.</p></div>
+    <dl id="counts">{% for label in ['Users', 'New this month', 'Signed in, last 30 days', 'Paused'] %}<div><dt>{{ label }}</dt><dd class="num">…</dd></div>{% endfor %}</dl>
+</section>
+
+<section class="sheet admin-users">
+    <div class="admin-tools">
+        <div class="field"><label for="search">Find someone</label><input id="search" type="search" placeholder="Name or email" autocomplete="off"></div>
+        <div class="field"><label for="show">Show</label><select id="show"><option value="all">Everyone</option><option value="active">Signed in, last 30 days</option><option value="quiet">Not signed in for 30 days</option><option value="paused">Paused</option></select></div>
+        <button class="btn main" type="button" id="add">{{ ui.icon('add') }} Add a user</button>
+    </div>
+    <p class="soft small" id="found" role="status">Loading…</p>
+    <ul class="users" id="users"></ul>
+    <div class="row"><button class="btn" type="button" id="more" hidden>Show more</button><button class="btn small" type="button" id="fresh">Work out balances again</button></div>
+</section>
+
+<section class="sheet"><h2>What you changed</h2><ul class="admin-log" id="log"></ul></section>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+{% if not signed_in %}
+{% if ready %}<script>
+byId('signin').onsubmit = async event => {
+    event.preventDefault();
+    event.submitter.disabled = true;
+    const result = await api('/admin/sign-in', 'POST', { email: byId('email').value, password: byId('password').value });
+    event.submitter.disabled = false;
+    if (result.success) return location.reload();
+    byId('message').textContent = result.message;
+    byId('message').hidden = false;
+};
+</script>{% endif %}
+{% else %}
+<script>
+const PAGE = 25, TINTS = ['#7a2a7e', '#23389a', '#00633f', '#a93f0d'];
+let users = [], today = '', visible = PAGE;
+const balances = {};
+
+const daysAgo = date => date ? Math.round((new Date(today) - new Date(date)) / 864e5) : Infinity;
+const isActive = user => daysAgo(user.last_seen) <= 30;
+const FILTERS = { all: () => true, active: isActive, quiet: user => !isActive(user), paused: user => user.paused };
+
+// Every reply can say that the 30 minutes are over
+async function admin(url, method, body) {
+    const result = await api(url, method, body);
+    if (result.signed_out) location.reload();
+    return result;
+}
+async function change(button, url, method, body) {
+    button.disabled = true;
+    const result = await admin(url, method, body);
+    button.disabled = false;
+    toast(result.message || (result.success ? 'Saved.' : 'Something went wrong.'), !result.success);
+    if (result.success) load();
+    return result;
+}
+
+async function load() {
+    const result = await admin('/api/admin/users');
+    if (!result.success) return fill('found', result.message || 'Could not load the users.');
+    ({ users, today } = result);
+    const counts = [users.length, users.filter(u => u.joined.slice(0, 7) === today.slice(0, 7)).length, users.filter(isActive).length, users.filter(u => u.paused).length];
+    document.querySelectorAll('#counts dd').forEach((box, i) => { box.textContent = counts[i].toLocaleString('en-IN'); });
+    fill('log', result.log.length ? result.log.slice(0, 20).map(item => html`<li><span>${item.action} <b>${item.who}</b></span>
+        <small class="soft">${dayName(item.at.slice(0, 10))}, ${clock(item.at.slice(11))}</small></li>`) : html`<li class="soft">Nothing yet.</li>`);
+    draw();
+}
+
+const found = () => {
+    const words = byId('search').value.trim().toLowerCase();
+    return users.filter(FILTERS[byId('show').value]).filter(u => `${u.name} ${u.email}`.toLowerCase().includes(words));
+};
+const balanceText = email => !(email in balances) ? '…' : balances[email] === null ? 'Not known' : money(balances[email]);
+
+function draw() {
+    const rows = found(), page = rows.slice(0, visible);
+    byId('found').textContent = rows.length ? plural(rows.length, 'user') : users.length ? 'Nobody matches.' : 'Nobody has an account yet.';
+    fill('users', page.map(u => html`<li>
+        <i class="initial" aria-hidden="true" style="--tint:${TINTS[[...u.email].reduce((n, c) => n + c.charCodeAt(0), 0) % TINTS.length]}">${[...u.name][0]?.toUpperCase()}</i>
+        <div class="user-who"><b>${u.name}</b><span>${u.email}</span>
+            ${u.paused ? html`<em class="tag bad">Paused</em>` : ''}${u.temporary ? html`<em class="tag">Temporary password</em>` : ''}</div>
+        <dl><div><dt>Joined</dt><dd>${dayName(u.joined)}</dd></div>
+            <div><dt>Last sign-in</dt><dd>${u.last_seen ? dayName(u.last_seen) : 'Never'}</dd></div>
+            <div class="user-balance"><dt>Balance</dt><dd class="num" data-balance="${u.email}">${balanceText(u.email)}</dd></div></dl>
+        <button class="btn small" type="button" data-manage="${u.email}" aria-label="Manage ${u.name}">Manage</button></li>`));
+    byId('more').hidden = rows.length <= visible;
+    loadBalances(page.map(u => u.email).filter(email => !(email in balances)));
+}
+
+async function loadBalances(emails, fresh = false) {
+    for (let i = 0; i < emails.length; i += PAGE) {
+        const result = await admin('/api/admin/balances', 'POST', { emails: emails.slice(i, i + PAGE), fresh });
+        if (!result.success) return toast('Could not load the balances.', true);
+        Object.assign(balances, result.balances);
+        document.querySelectorAll('[data-balance]').forEach(box => { box.textContent = balanceText(box.dataset.balance); });
+    }
+}
+
+function showPassword(name, email, password) {
+    const dialog = openDialog('Temporary password', html`<p>Give this to ${name}. They sign in with <b>${email}</b> and then choose their own.</p>
+        <p class="new-password">${password}</p>
+        <p class="soft">It is shown only once. Make sure you are talking to the right person before you share it.</p>
+        <div class="dialog-foot"><button class="btn" type="button" data-close>Close</button><button class="btn main" type="button" id="copy">Copy</button></div>`);
+    dialog.querySelector('#copy').onclick = () => navigator.clipboard.writeText(password).then(() => toast('Copied.'), () => toast('Could not copy. Select it instead.', true));
+}
+
+byId('add').onclick = () => {
+    const dialog = openDialog('Add a user', html`<form class="form"><p>For someone who cannot create an account. You get a temporary password to give them.</p>
+        <div class="field"><label for="newName">Name</label><input id="newName" minlength="2" maxlength="80" autocomplete="off" required></div>
+        <div class="field"><label for="newEmail">Email</label><input id="newEmail" type="email" autocomplete="off" required><small>Check the spelling. It cannot be changed later.</small></div>
+        <div class="dialog-foot"><button class="btn" type="button" data-close>Cancel</button><button class="btn main">Add user</button></div></form>`);
+    dialog.querySelector('form').onsubmit = async event => {
+        event.preventDefault();
+        const name = byId('newName').value, email = byId('newEmail').value.trim().toLowerCase();
+        const result = await change(event.submitter, '/api/admin/users', 'POST', { name, email });
+        if (result.success) { dialog.close(); showPassword(name, email, result.password); }
+    };
+};
+
+function manage(user) {
+    const { email, name } = user;
+    const dialog = openDialog(name, html`<p class="soft">${email}</p>
+        <form class="form user-part"><div class="field"><label for="userName">Name</label><input id="userName" minlength="2" maxlength="80" autocomplete="off" required value="${name}"></div><button class="btn small">Save name</button></form>
+        <section class="user-part"><h3>They cannot sign in</h3><p class="soft">Send the link first. If the email does not arrive, make a temporary password. That signs them out everywhere.</p>
+            <div class="row"><button class="btn small" type="button" data-do="link">Send reset link</button><button class="btn small" type="button" data-do="temporary">Make temporary password</button></div></section>
+        <section class="user-part"><h3>${user.paused ? 'Paused' : 'Pause'}</h3><p class="soft">${user.paused ? 'They cannot sign in. Their entries are safe.' : 'They are signed out and cannot sign in until you resume. Nothing is deleted.'}</p>
+            <button class="btn small" type="button" data-do="pause">${user.paused ? 'Resume account' : 'Pause account'}</button></section>
+        <section class="user-part"><h3>Remove</h3><p class="soft">Deletes the account and all their entries. This cannot be undone.</p>
+            <button class="btn small danger" type="button" data-do="remove">${icon('bin')} Remove user</button></section>`);
+    dialog.querySelector('form').onsubmit = async event => {
+        event.preventDefault();
+        if ((await change(event.submitter, '/api/admin/users', 'PUT', { email, name: byId('userName').value })).success) dialog.close();
+    };
+    const actions = {
+        link: button => change(button, '/api/admin/users/password', 'POST', { email, way: 'link' }),
+        async temporary(button) {
+            if (!await ask('Make a temporary password?', `${name}'s current password stops working and they are signed out everywhere.`, 'Make password')) return;
+            const result = await change(button, '/api/admin/users/password', 'POST', { email, way: 'temporary' });
+            if (result.success) { dialog.close(); showPassword(name, email, result.password); }
+        },
+        async pause(button) {
+            if ((await change(button, '/api/admin/users', 'PUT', { email, paused: !user.paused })).success) dialog.close();
+        },
+        remove() { dialog.close(); remove(user); },
+    };
+    dialog.querySelectorAll('[data-do]').forEach(button => { button.onclick = () => actions[button.dataset.do](button); });
+}
+
+function remove({ email, name }) {
+    const dialog = openDialog(`Remove ${name}?`, html`<form class="form"><p>Their account, entries, savings, limits and settings are deleted for good.</p>
+        <p>In groups, their name stays as a guest, so nobody else's balance changes. A group they own goes to another member.</p>
+        <div class="field"><label for="confirm">Type <b>${email}</b> to confirm</label><input id="confirm" autocomplete="off" autocapitalize="off" spellcheck="false" required></div>
+        <div class="dialog-foot"><button class="btn" type="button" data-close>Cancel</button><button class="btn danger">Remove for good</button></div></form>`);
+    dialog.querySelector('form').onsubmit = async event => {
+        event.preventDefault();
+        if ((await change(event.submitter, '/api/admin/users', 'DELETE', { email, confirm: byId('confirm').value })).success) dialog.close();
+    };
+}
+
+byId('users').onclick = event => {
+    const button = event.target.closest('[data-manage]');
+    if (button) manage(users.find(u => u.email === button.dataset.manage));
+};
+byId('search').oninput = byId('show').onchange = () => { visible = PAGE; draw(); };
+byId('more').onclick = () => { visible += PAGE; draw(); };
+byId('fresh').onclick = async event => {
+    event.target.disabled = true;
+    await loadBalances(found().slice(0, visible).map(u => u.email), true);
+    event.target.disabled = false;
+};
+load();
+</script>
+{% endif %}
+{% endblock %}

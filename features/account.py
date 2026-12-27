@@ -3,6 +3,7 @@ import hashlib
 import hmac
 import os
 import secrets
+import time
 from datetime import datetime
 
 import requests
@@ -65,6 +66,45 @@ def verify_password(password: str, stored: str) -> bool:
         return hmac.compare_digest(h.hex(), stored[32:])
     except Exception:
         return False
+
+
+def new_user(name, email, password, **more):
+    users_collection.document(email).set({
+        'name'              : name,
+        'email'             : email,
+        'password'          : hash_password(password),
+        'created_at'        : datetime.now(),
+        'last_login'        : datetime.now(),
+        'group_id'          : None,
+        'total_transactions': 0,
+        'total_spending'    : 0.0,
+        **more,
+    })
+
+
+def set_password(email, password, temporary=False):
+    # Login checks Firebase first for some accounts, so both places must change
+    try:
+        auth.update_user(auth.get_user_by_email(email).uid, password=password)
+    except auth.UserNotFoundError:
+        pass
+    users_collection.document(email).update({'password': hash_password(password), 'temporary_password': temporary})
+
+
+def send_reset_link(email, name):
+    # Accounts live in Firestore, so the Firebase Auth user may not exist yet
+    try:
+        auth.get_user_by_email(email)
+    except auth.UserNotFoundError:
+        auth.create_user(email=email, display_name=name or None)
+    call_firebase_auth('sendOobCode', {'requestType': 'PASSWORD_RESET', 'email': email})
+
+
+def start_session(email, name):
+    session.permanent     = True  # an installed app closes often, and a session that ends with it asks for the password each time
+    session['user_email'] = email
+    session['user_name']  = name
+    session['since']      = time.time()  # see stop_ended_sessions
 
 
 @app.route('/auth')
@@ -209,10 +249,12 @@ def login():
             })
 
         forget_attempts('login', email)
-        display_name          = user_data.get('name') or email.split('@')[0].title()
-        session.permanent     = True  # an installed app closes often, and a session that ends with it asks for the password each time
-        session['user_email'] = email
-        session['user_name']  = display_name
+        if user_data.get('paused') is True:  # said only after the right password, so strangers learn nothing
+            return jsonify({'success': False, 'message': 'This account is paused. Please contact the person who runs FinAnalyzer.'})
+        display_name = user_data.get('name') or email.split('@')[0].title()
+        start_session(email, display_name)
+        temporary = user_data.get('temporary_password') is True
+        session['temporary_password'] = temporary
 
         try:
             users_collection.document(email).update({'last_login': datetime.now()})
@@ -222,6 +264,7 @@ def login():
         return jsonify({
             'success': True,
             'message': f'Welcome back, {display_name}!',
+            'next'   : '/settings#password' if temporary else '/dashboard',
             'user'   : {'email': email, 'name': display_name}
         })
 
@@ -263,22 +306,11 @@ def register():
             })
 
         try:
-            users_collection.document(email).set({
-                'name'              : name,
-                'email'             : email,
-                'password'          : hash_password(password),
-                'created_at'        : datetime.now(),
-                'last_login'        : datetime.now(),
-                'group_id'          : None,
-                'total_transactions': 0,
-                'total_spending'    : 0.0,
-            })
+            new_user(name, email, password)
         except Exception as e:
             return jsonify({'success': False, 'message': 'Registration failed. Please try again.'})
 
-        session.permanent     = True
-        session['user_email'] = email
-        session['user_name']  = name
+        start_session(email, name)
 
         return jsonify({
             'success': True,
@@ -306,12 +338,7 @@ def forgot_password():
 
         doc = users_collection.document(email).get()
         if doc.exists:
-            # Accounts live in Firestore, so the Firebase Auth user may not exist yet
-            try:
-                auth.get_user_by_email(email)
-            except auth.UserNotFoundError:
-                auth.create_user(email=email, display_name=doc.to_dict().get('name') or None)
-            call_firebase_auth('sendOobCode', {'requestType': 'PASSWORD_RESET', 'email': email})
+            send_reset_link(email, doc.to_dict().get('name'))
 
         # Same reply either way, so this cannot be used to find registered emails
         return jsonify({
@@ -360,7 +387,7 @@ def reset_password_page():
             return jsonify({'success': False, 'message': messages.get(str(e), 'Failed to update password. Please try again.')})
 
         users_collection.document(account['email'].lower()).update({
-            'password': hash_password(new_password),
+            'password': hash_password(new_password), 'temporary_password': False,
         })
         return jsonify({'success': True, 'message': 'Password updated. You can now sign in.'})
 
@@ -401,12 +428,8 @@ def change_password():
         user = users_collection.document(email).get()
         if not user.exists or not check_login_password(email, current, user.to_dict()):
             return jsonify({'success': False, 'message': 'Your current password is not right.'})
-        # Login checks Firebase first for some accounts, so both places must change
-        try:
-            auth.update_user(auth.get_user_by_email(email).uid, password=new)
-        except auth.UserNotFoundError:
-            pass
-        users_collection.document(email).update({'password': hash_password(new)})
+        set_password(email, new)
+        session.pop('temporary_password', None)
         return jsonify({'success': True, 'message': 'Password changed.'})
     except Exception as e:
         print(f"Changing password failed: {type(e).__name__}")
@@ -416,23 +439,30 @@ def change_password():
 @app.route('/api/account/entries', methods=['DELETE'])
 @login_required
 def delete_all_entries():
-    """Delete this person's entries, goal and alerts. The account and groups stay."""
+    """The account and groups stay."""
     if (request.get_json(silent=True) or {}).get('confirm') != 'DELETE':
         return jsonify({'success': False, 'message': 'Type DELETE to confirm.'})
     if not db:
         return jsonify({'success': False, 'message': 'Database not available.'})
-    email, deleted = session['user_email'], 0
+    email = session['user_email']
     try:
-        for collection in (credit_collection, debit_collection):
-            for doc in collection.where(filter=FieldFilter('submitted_by', '==', email)).get():
-                doc.reference.delete()
-                deleted += 1
-        user_settings_collection.document(email).delete()
+        deleted = delete_entries(email)
         notifications_collection.document(email).set({'items': [], 'sent': []}, merge=True)
         return jsonify({'success': True, 'message': f'{deleted} entries deleted.'})
     except Exception as e:
         print(f"Deleting entries failed: {type(e).__name__}")
-        return jsonify({'success': False, 'message': f'Stopped after deleting {deleted} entries. Please try again.'})
+        return jsonify({'success': False, 'message': 'Stopped before everything was deleted. Please try again.'})
+
+
+def delete_entries(email):
+    """Delete someone's entries and settings, and return how many entries there were."""
+    deleted = 0
+    for collection in (credit_collection, debit_collection):
+        for doc in collection.where(filter=FieldFilter('submitted_by', '==', email)).get():
+            doc.reference.delete()
+            deleted += 1
+    user_settings_collection.document(email).delete()
+    return deleted
 
 
 # SAVINGS GOALS & ALERTS APIs

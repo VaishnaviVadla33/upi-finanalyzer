@@ -8,7 +8,8 @@ from flask import jsonify, redirect, render_template, request, session, url_for
 from google.cloud.firestore_v1.base_query import FieldFilter
 
 from features.group_expenses import (
-    group_balances, is_active_member, is_group_admin, is_guest, load_expenses, member_list, member_name, owed_to, tell_people,
+    GUEST, group_balances, is_active_member, is_group_admin, is_guest, load_expenses, member_list, member_name, owed_to,
+    replace_person, tell_people,
 )
 from shared.server import (
     app, current_store, db, deliver_email, email_ready, groups_collection, is_demo, load_entries, load_settings,
@@ -705,6 +706,40 @@ def without_member(group, email):
     gone = [m for m in group.get('past_members') or [] if m.get('email') != email]
     return {**member_list([m for m in group.get('members') or [] if m.get('email') != email]),
             'past_members': [*gone, {'email': email, 'name': member_name(group, email)}], 'updated_at': datetime.now()}
+
+
+def remove_from_groups(email):
+    """The account is being removed. The person becomes a guest with only a name, so nobody else's balance changes."""
+    for doc in groups_collection.stream():
+        group = doc.to_dict()
+        members, past = group.get('members') or [], group.get('past_members') or []
+        if not any(m.get('email') == email for m in [*members, *past]) and group.get('admin_email') != email:
+            continue
+        others = [m for m in members if m.get('email') != email and m.get('status') != 'pending' and not is_guest(m.get('email'))]
+        expenses = load_expenses([doc.id])[doc.id]
+        if not others:  # only this person used it
+            for expense in expenses:
+                current_store().collection('group_expenses').document(expense['id']).delete()
+            doc.reference.delete()
+            continue
+        guest, me = GUEST + secrets.token_hex(6), next((m for m in members if m.get('email') == email), None)
+        for expense in expenses:
+            people = [expense['paid_by'], expense.get('added_by'), *[s['email'] for s in expense.get('split') or []]]
+            if email in people:
+                changed = replace_person(expense, email, guest)
+                current_store().collection('group_expenses').document(expense['id']).update({
+                    'paid_by': changed['paid_by'], 'split': changed['split'], 'split_by': changed.get('split_by'),
+                    'added_by': guest if expense.get('added_by') == email else expense.get('added_by')})
+        changes = {'past_members': [{**m, 'email': guest} if m.get('email') == email else m for m in past], 'updated_at': datetime.now()}
+        if group.get('admin_email') == email:
+            owner = next((m for m in others if m.get('role') == 'admin'), others[0])
+            owner['role'] = 'admin'
+            changes['admin_email'] = owner['email']
+        stays = [m for m in members if m.get('email') != email]
+        if me and me.get('status') != 'pending':
+            stays.append({'email': guest, 'name': member_name(group, email), 'role': 'guest', 'status': 'active', 'joined_at': datetime.now()})
+        # Last, so a failure above leaves the person here to try again
+        doc.reference.update({**member_list(stays), **changes})
 
 
 @app.route('/join/<code>')
