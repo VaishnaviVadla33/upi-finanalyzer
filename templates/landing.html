@@ -27,8 +27,9 @@
     </div>
     {# One sheet with two sides. Its back becomes the left page when the sheet is turned #}
     <div class="turn">
-        <button class="turn-side front-cover" type="button" id="openBook"><b>Can I buy this today?</b><span>Try it with lunch, a movie or shoes</span><i class="btn">Open the book</i></button>
+        <button class="turn-side front-cover" type="button" id="openBook"><b>There is something inside</b><i class="btn"><span class="wide-only">Click here to open</span><span class="touch-only">Tap here to open</span></i><i class="corner"></i></button>
         <div class="turn-side turn-back" id="backPage" inert>
+            <i class="frame"></i>
             <h2>How it decides</h2>
             <ul>
                 <li><b class="stamp fits">It fits</b><span>Enough is left for the rest of today.</span></li>
@@ -119,16 +120,17 @@ function turnBook(open) {
     byId('book').classList.toggle('shut', !open);
     seePages();
     byId(open ? 'try' : 'openBook').focus({ preventScroll: true });
+    // On phones the page lands on the upper half, so bring the whole book into view
+    if (!wide.matches) byId('book').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
 }
 function seePages() {
     const open = byId('book').classList.contains('open');
     byId('try').inert = byId('backPage').inert = !open;
     byId('openBook').inert = open;
-    byId('firstPage').inert = open && wide.matches;  // on wide screens the turned sheet lies on it
+    byId('firstPage').inert = open;  // the turned sheet lies on it
 }
 byId('openBook').onclick = () => turnBook(true);
 byId('closeBook').onclick = () => turnBook(false);
-wide.addEventListener('change', seePages);
 
 const TODAY = 392, buys = [...document.querySelectorAll('[data-buy]')];
 buys.forEach(button => button.onclick = () => {
