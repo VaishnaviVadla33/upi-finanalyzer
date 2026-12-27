@@ -590,7 +590,7 @@ dialog hr { border: 0; border-top: 1px solid var(--rule); margin: 1.25rem 0; }
 .open-book { display: grid; border-radius: calc(var(--round) * 1.25); box-shadow: var(--shadow); overflow: hidden; background: var(--paper); }
 .open-cover { display: flex; flex-direction: column; position: relative; isolation: isolate; overflow: hidden; border-radius: 0; box-shadow: none; }
 /* Flowing lines like those on a banknote. One picture is --wave wide and repeats, so sliding by that much never shows a jump */
-:is(.open-cover, .front-left, .front-cover, .promise, .turn-back)::before { --wave: 50rem; content: ""; position: absolute; z-index: -1; left: 0; bottom: -1rem; width: calc(100% + var(--wave)); height: calc(var(--wave) * .375); background: url(../img/waves.svg) 0 0 / var(--wave) 100% repeat-x; opacity: .3; pointer-events: none; animation: flow 90s linear infinite; }
+:is(.open-cover, .promise)::before { --wave: 50rem; content: ""; position: absolute; z-index: -1; left: 0; bottom: -1rem; width: calc(100% + var(--wave)); height: calc(var(--wave) * .375); background: url(../img/waves.svg) 0 0 / var(--wave) 100% repeat-x; opacity: .3; pointer-events: none; animation: flow 90s linear infinite; }
 /* Home: the lines cross the right corner on a slant, where no button or text hides them. --in is how far from the corner they start */
 .open-cover::before { --wave: 30rem; --in: 17.5rem; rotate: 45deg; transform-origin: 0 59%; left: calc(100% - var(--in) - 6rem); top: calc(-6rem - var(--wave) * .375 * .59); bottom: auto; width: calc(max(100%, 50rem) + var(--wave)); opacity: .42; }
 @keyframes flow { to { transform: translateX(calc(var(--wave) * -1)); } }
@@ -700,135 +700,101 @@ dialog hr { border: 0; border-top: 1px solid var(--rule); margin: 1.25rem 0; }
 @media (max-width: 45.99rem) { .torn .ledger tr:nth-child(n+4) { display: none; } .torn .ledger tr:nth-child(3) { border-bottom: 0; } }
 @media (max-width: 22rem), (min-width: 46rem) and (max-width: 58rem) { .dial-text { margin-top: -4.9rem; } .dial-text > span { max-width: 5.5rem; font-size: .8rem; } .dial-text b { font-size: 1.6rem; } }
 
-/* ── First page: a bank book that opens ─────────────────────────────────── */
-.front { position: relative; display: grid; margin: 1.25rem 0 5rem; perspective: 2200px; border-radius: 1.3rem; box-shadow: 0 1px 0 4px var(--cover-deep), 0 40px 60px -30px rgb(13 19 48 / .6); }
-.front::after { content: ""; position: absolute; z-index: 3; top: -.35rem; right: 2.2rem; width: 1.7rem; height: 5.2rem; background: linear-gradient(90deg, #d9a92f, var(--foil) 45%, #d9a92f); clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 82%, 0 100%); }  /* ribbon */
-.front-left, .promise { position: relative; isolation: isolate; overflow: hidden; background: var(--cover) radial-gradient(120% 90% at 0 0, rgb(255 255 255 / .1), transparent 60%); color: var(--cover-ink); }
-.front-left { border-radius: 1.3rem 1.3rem 0 0; padding: 2rem 1.4rem 2.2rem; display: grid; align-content: center; justify-items: start; gap: 1.2rem; }
-/* Side by side, only the left page has lines. Stacked, the upper page has the circle and the lower one the lines, so they never meet at the fold */
-@media (min-width: 58rem) { .front-cover::before { display: none; } }
-/* The round pattern of a banknote, in the book's top right corner */
-.front-left h1 { font-size: clamp(3.1rem, 14vw, 5.6rem); font-weight: 800; font-stretch: 76%; line-height: .95; color: var(--foil); padding-bottom: .06em; }
-.front-left p { font-size: 1.15rem; max-width: 36ch; }
-.front-left .small { font-size: .95rem; color: var(--cover-soft); max-width: none; }
-/* The lines stay below the text */
-@media (min-width: 58rem) { .front-left::before { --wave: 25rem; bottom: -.5rem; } }
-:is(.front-left, .promise, .turn-back) .btn { min-height: 3.2rem; border-color: var(--foil); color: var(--foil); background: color-mix(in srgb, var(--cover) 88%, transparent); }
-:is(.front-left, .promise, .turn-back) .btn:hover { background: color-mix(in srgb, var(--cover) 80%, #fff); }
-:is(.front-left, .promise, .turn-back) .btn.main { background: var(--foil); color: var(--foil-ink); }
-:is(.front-left, .promise, .turn-back) .btn.main:hover { background: var(--foil-bright); }
-:is(.front-left, .promise, .turn-back) :focus-visible { outline-color: #fff; }
-.front-right { position: relative; border-radius: 0 0 1.3rem 1.3rem; padding: 2.2rem 1.25rem 1.6rem; display: grid; align-content: center; justify-items: center; gap: 1rem; text-align: center; background: repeating-linear-gradient(var(--paper) 0 2.4rem, var(--paper-shade) 2.4rem calc(2.4rem + 1px)); }
-.front-right::before { content: ""; position: absolute; inset: 0 0 auto; height: 1rem; border-top: 2px dashed var(--foil); background: linear-gradient(rgb(13 19 48 / .28), transparent); border-radius: 0; }
-.front-right h2 { font-size: 1.6rem; padding-right: 0; }
-.buys { display: grid; grid-template-columns: repeat(3, 1fr); gap: .5rem; width: 100%; max-width: 24rem; }
-.buys button { display: grid; padding: .55rem .4rem; line-height: 1.25; border: 2px solid var(--rule-strong); border-radius: .8rem; background: var(--paper); }
-.buys b { font-size: 1.15rem; font-variant-numeric: tabular-nums; }
-.buys button:hover { border-color: var(--action); }
-.buys button[aria-pressed=true] { background: var(--action); border-color: var(--action); color: var(--action-ink); }
-.front-right .dial { width: 100%; }
-.front-right .dial svg { width: min(100%, 20rem); }
-.front-right .dial-text { margin-top: -5.1rem; }
-.front-right .dial-text b { font-size: 2.5rem; }
-.front-right .dial-left { transition: stroke-dasharray .7s cubic-bezier(.3, 1.3, .5, 1), stroke .3s; }
-.front-right:is(.low, .over) .dial-left { stroke: var(--out); }
-.verdict { display: grid; justify-items: center; gap: .7rem; min-height: 6.2rem; }
-.verdict .stamp { font-size: 1.9rem; color: var(--in-text); opacity: 1; animation: thump .35s cubic-bezier(.3, 1.6, .6, 1) backwards; }
-.front-right.low .stamp { color: var(--out-text); }
-.front-right.over .stamp { color: var(--bad-text); }
-@keyframes thump { from { transform: rotate(4deg) scale(2.2); opacity: 0; } }
-/* The sheet has two sides and turns like a page. --turn is how long it takes */
-.front { --turn: 1.7s; --ease: cubic-bezier(.45, .05, .35, 1); }
-.front-right { outline: 0; }
-.turn { position: relative; z-index: 4; transform-style: preserve-3d; transition: transform var(--turn) var(--ease); pointer-events: none; }
-.turn-side { position: absolute; inset: 0; overflow: hidden; -webkit-backface-visibility: hidden; backface-visibility: hidden; pointer-events: auto; }
-.turn-side::after { content: ""; position: absolute; inset: 0; background: #0a1029; opacity: 0; pointer-events: none; }
-.front.open .turn-side::after { animation: shade-open var(--turn) linear; }
-.front.shut .turn-side::after { animation: shade-shut var(--turn) linear; }
-@keyframes shade-open { 50% { opacity: .24; } }
-@keyframes shade-shut { 50% { opacity: .24; } }
-.front-cover { width: 100%; border: 0; isolation: isolate; display: grid; place-content: center; justify-items: center; gap: .5rem; text-align: center; padding: 1.5rem; background: var(--cover-deep); color: var(--cover-soft); }
-.front-cover b { font-size: clamp(2rem, 8vw, 2.7rem); font-weight: 800; font-stretch: 78%; color: var(--foil); line-height: 1.05; }
-.tease { max-width: 19rem; font-size: 1.1rem; line-height: 1.5; color: var(--cover-ink); text-wrap: balance; }
-.front-cover { box-shadow: 0 0 0 1px var(--cover-deep); }
-/* The fold is a groove, not a line */
-.groove { position: absolute; inset: 0 0 auto; height: 1.4rem; background: linear-gradient(rgb(0 0 0 / .5), transparent); }
-/* A folded corner shows the page below */
-.corner { position: absolute; right: 0; bottom: 0; width: 4.2rem; height: 4.2rem; background: linear-gradient(135deg, var(--foil) 0 calc(50% - 3px), #a87d16 calc(50% - 3px) 50%, var(--paper) 50%); border-top-left-radius: .7rem; box-shadow: -5px -5px 12px rgb(0 0 0 / .4); transition: width .3s, height .3s; }
-.front-cover:is(:hover, :focus-visible) .corner { width: 6rem; height: 6rem; }
-.front-cover .btn { font-style: normal; margin-top: 1rem; min-height: 3.2rem; background: var(--foil); border-color: var(--foil); color: var(--foil-ink); }
-.front-cover:hover .btn { background: var(--foil-bright); }
-.front-cover:focus-visible { outline: 3px solid var(--foil); outline-offset: -8px; }
-.turn-back { display: grid; align-content: center; gap: 1.6rem; isolation: isolate; color: var(--cover-ink); background: var(--cover) radial-gradient(110% 90% at 100% 100%, rgb(255 255 255 / .12), transparent 60%); box-shadow: 0 0 0 1px var(--cover); }
-/* The same lines as the first page, now along the top, inside a gold frame */
-.turn-back::before { bottom: auto; top: -2rem; opacity: .2; }
-:is(.turn-back, .front-cover) .frame { position: absolute; inset: 1.1rem; border: 1px solid color-mix(in srgb, var(--foil) 55%, transparent); border-radius: .8rem; pointer-events: none; }
-.turn-back h2 { font-size: clamp(2.6rem, 4.4vw, 3.6rem); font-weight: 800; font-stretch: 76%; line-height: 1; color: var(--foil); }
-.turn-back .soft { color: var(--cover-soft); }
-.pay-map { width: 100%; max-width: 32rem; justify-self: center; }
-.pay-map path { stroke: color-mix(in srgb, var(--foil) 55%, transparent); }
-.pay-map text { text-anchor: middle; font-size: 16px; font-weight: 600; fill: var(--cover-ink); }
-.pay-map circle { fill: var(--foil); transition: fill .2s; }
-.pay-map .edge { fill: none; stroke: #17214f; stroke-opacity: .4; stroke-width: 1.5; stroke-dasharray: 2 3; }
-.pay-map circle.me { fill: var(--cover-deep); stroke: var(--cover-ink); stroke-width: 2; }
-.pay-map rect { fill: transparent; }  /* makes small coins easy to press */
-.pay-map g { cursor: pointer; }
-.pay-map g:focus { outline: 0; }
-.pay-map g:is(:hover, [aria-pressed=true]) circle:not(.edge) { fill: #ffe7a0; stroke: var(--cover-ink); stroke-width: 3; }
-.pay-map g:focus-visible circle:not(.edge) { stroke: #fff; stroke-width: 5; paint-order: stroke; }
-.pay-map g[aria-pressed=true] text { fill: var(--foil); }
-.pay-note { display: grid; gap: .2rem; }
-.pay-note b { font-size: 1.3rem; }
-.public { overflow-x: clip; }  /* the page comes towards you while it turns, and must not widen the screen */
-/* Phones: a book bound across the middle. The lower page turns up, like a notepad, so both halves are the same height */
-@media (max-width: 57.99rem) {
-  .front { grid-auto-rows: 1fr; perspective: 1500px; scroll-margin-top: .6rem; }
-  .front-right, .turn { grid-area: 2 / 1; }
-  .turn { transform-origin: top; }
-  .front.open .turn { transform: rotateX(180deg); }
-  .front-cover, .front-right { border-radius: 0 0 1.3rem 1.3rem; }
-  .turn-back { padding: 1.7rem 1.6rem; border-radius: 1.3rem 1.3rem 0 0; transform: rotateX(180deg); }
-  .turn-back { gap: .9rem; }
-  .pay-map { height: 12rem; }
-  .front-right { padding: 1.3rem 1.1rem 1rem; gap: .55rem; }
-  .front-right .dial svg { width: min(100%, 15rem); }
-  .front-right .dial-text { margin-top: -4.1rem; }
-  .front-right .dial-text b { font-size: 2rem; }
-  .front-right h2 { font-size: 1.4rem; }
-  .verdict { min-height: 5rem; gap: .4rem; }
-  .verdict .stamp { font-size: 1.5rem; }
-  .front-left { padding-block: 1.6rem; gap: 1rem; }
-  .front::after { top: 0; }
+/* ── First page: a shop counter at night. A phone scans a QR and its light gives the answer.
+   Night in dark mode, a dry morning in light mode; the pictures come from tools/scan_scene.html ───────── */
+body:has(.shop) { overflow-x: clip; }
+.shop, .public:has(.shop) .public-top { --ink: #f4efe0; --ink-soft: #c3c8d8; --night: #04070d; --foil: #f0c24b; --foil-ink: #17214f; --plate: rgb(6 10 20 / .62); --plate-over: rgb(40 48 70 / .8); --main-over: #ffd977; --edge: rgb(244 239 224 / .35); --veil: 4 7 13;
+  --start: url(../img/scan-start.webp); --camera: url(../img/scan-camera.webp); --fits: url(../img/scan-fits.webp); --tight: url(../img/scan-tight.webp); --over: url(../img/scan-over.webp); color: var(--ink); }
+:root:not([data-theme="dark"]) :is(.shop, .public:has(.shop) .public-top) { --ink: #17214f; --ink-soft: #3b4468; --night: #e9dfca; --foil: #1b2a6b; --foil-ink: #fff; --plate: rgb(255 252 243 / .82); --plate-over: #fff; --main-over: #2a3d92; --edge: rgb(27 42 107 / .4); --veil: 238 229 210;
+  --start: url(../img/scan-day-start.webp); --camera: url(../img/scan-day-camera.webp); --fits: url(../img/scan-day-fits.webp); --tight: url(../img/scan-day-tight.webp); --over: url(../img/scan-day-over.webp); }
+.public:has(.shop) .public-top .theme-switch { --foil: #f0c24b; }  /* a gold sun and moon in both modes */
+.public:has(.shop) .public-top { position: absolute; inset: 0 calc(50% - 50vw) auto; z-index: 5; padding-inline: max(clamp(1rem, 4vw, 2.5rem), calc(50vw - 35.5rem)); }
+.public:has(.shop) .public-top :is(.brand, .brand b) { color: var(--foil); }
+.public:has(.shop) .public-top .brand span { color: var(--ink-soft); }
+.shop .btn, .public:has(.shop) .public-top .btn { border-color: var(--foil); color: var(--foil); background: var(--plate); }
+.shop .btn:hover, .public:has(.shop) .public-top .btn:hover { background: var(--plate-over); }
+.shop .btn.main { background: var(--foil); color: var(--foil-ink); }
+.shop .btn.main:hover { background: var(--main-over); }
+.shop :focus-visible, .public:has(.shop) .public-top :focus-visible { outline-color: var(--ink); }
+.shop { position: relative; isolation: isolate; overflow: clip; background: var(--night); margin: 0 calc(50% - 50vw) 1.5rem; padding: 6.8rem max(clamp(1rem, 4vw, 2.5rem), calc(50vw - 35.5rem)) 7rem; display: grid; gap: 1.2rem; }
+.shop-view { position: relative; margin-inline: calc(50% - 50vw); aspect-ratio: 1 / .92; }
+.shop-back { position: absolute; inset: 0; overflow: hidden; -webkit-mask: linear-gradient(transparent, #000 14% 90%, transparent); mask: linear-gradient(transparent, #000 14% 90%, transparent); }  /* fades the shop at its edges, never the phone */
+.shop-scene { position: absolute; right: -2%; top: 0; height: 100%; aspect-ratio: 16 / 9; }  /* everything inside is placed in % of this picture */
+.pic, #rain { position: absolute; inset: 0; width: 100%; height: 100%; }
+.pic { background: center / 100% 100% no-repeat; }
+.pic.start { background-image: var(--start); }
+.more [data-look="fits"] { background-image: var(--fits); } .more [data-look="tight"] { background-image: var(--tight); } .more [data-look="over"] { background-image: var(--over); }
+[data-look] { opacity: 0; transition: opacity .6s ease; }
+.shop[data-answer="fits"] [data-look="fits"], .shop[data-answer="tight"] [data-look="tight"], .shop[data-answer="over"] [data-look="over"] { opacity: 1; }
+.shop[data-answer] #rain { z-index: 1; }
+#rain { -webkit-mask: url(../img/scan-street.webp) center / 100% 100%; mask: url(../img/scan-street.webp) center / 100% 100%; }
+:root:not([data-theme="dark"]) #rain { display: none; }
+/* The button on the front of the wooden stand */
+#scene { container-type: inline-size; }
+.take { position: absolute; left: 77%; top: 81%; width: 17.700%; height: 6.300%; transform: rotate(-.4deg); display: grid; place-items: center; padding: 0; border: 0; border-radius: 99px; background: linear-gradient(#f8d777, #e3ad38); color: #2a1a05; font-weight: 700; font-size: max(.85rem, 1.900cqw); line-height: 1; white-space: nowrap; box-shadow: 0 .15cqw .4cqw rgb(0 0 0 / .6), inset 0 1px rgb(255 255 255 / .55); cursor: pointer; animation: take 2.4s ease-in-out infinite; }
+.take::after { content: ""; position: absolute; inset: -.9rem -.6rem; }  /* easy to hit with a finger */
+.take:hover { background: linear-gradient(#ffe49a, #efbd4b); }
+.take:active { transform: rotate(-.4deg) translateY(1px); }
+.take[hidden] { display: none; }
+@keyframes take { 50% { box-shadow: 0 .15cqw .4cqw rgb(0 0 0 / .6), inset 0 1px rgb(255 255 255 / .55), 0 0 1.6cqw .3cqw rgb(248 205 96 / .55); } }
+@media (prefers-reduced-motion: reduce) { .take { animation: none; } }
+/* The phone. In "docking" the slot hides the part that goes into the wood */
+.slot { position: absolute; inset: -40% -40% 0 0; pointer-events: none; }
+.slot.docking { clip-path: polygon(0 0, 100% 0, 100% 90%, 66.4% 85.500%, 53.800% 83.600%, 0 74%); }
+.handset { position: absolute; left: 53.423%; top: 43.056%; width: 13.728%; height: 45.304%; opacity: 0; transform-origin: 50% 40.900%; will-change: transform; pointer-events: auto; cursor: pointer; touch-action: none; user-select: none; }
+.camera-on .handset { cursor: grabbing; }
+.handset.here { opacity: 1; }
+.shop[data-answer] .handset { opacity: 0; transition: opacity .25s .55s; }  /* the picture with the answer has its own phone */
+.handset > img { position: relative; width: 100%; height: 100%; display: block; -webkit-user-drag: none; }
+/* The camera window: the same shop, brighter, moved the other way by the page's script. Solid pictures only: see-through effects made the phone heavy to move */
+.live-view { position: absolute; inset: 0; clip-path: polygon(15% 19.500%, 90.500% 20%, 87% 63.800%, 10.700% 61.400%); }
+#feed { background-image: var(--camera); inset: 40.940% auto auto 49.940%; width: 520.320%; height: 157.660%; transform-origin: 0 0; will-change: transform; }
+/* A line of light: slow while the camera is looking, bright over the QR */
+.screen-light { position: absolute; left: 0; top: 22%; width: 100%; height: 38%; overflow: hidden; opacity: 0; clip-path: polygon(19.900% 6%, 84.400% 7.600%, 81.500% 96%, 16.400% 90.800%); }
+.screen-light::before { content: ""; position: absolute; inset: 0; background: linear-gradient(transparent 30%, rgb(255 196 60 / .6) 48.500%, #fffbe6 49% 51%, rgb(255 196 60 / .5) 51.500%, transparent 57%); }
+.camera-on .screen-light { opacity: .5; }
+.camera-on .screen-light::before { animation: sweep 2.6s ease-in-out infinite alternate; }
+.at-qr .screen-light { animation: lit 1.050s ease both; }
+.at-qr .screen-light::before { animation: sweep 1.050s cubic-bezier(.45, 0, .55, 1) both; }
+@keyframes lit { 0%, 100% { opacity: 0; } 15%, 85% { opacity: 1; } }
+@keyframes sweep { from { transform: translateY(-50%); } 55% { transform: translateY(48%); } to { transform: translateY(-30%); } }
+/* The counter fades into the page */
+.shop::after { content: ""; position: absolute; inset: auto 0 0; height: 9rem; z-index: -1; pointer-events: none; background: linear-gradient(transparent, color-mix(in srgb, var(--desk) 12%, transparent) 25%, color-mix(in srgb, var(--desk) 50%, transparent) 58%, color-mix(in srgb, var(--desk) 88%, transparent) 84%, var(--desk)); }
+.shop-text { position: relative; z-index: 2; display: grid; justify-items: start; gap: 1rem; }
+.shop-text h1 { font-size: clamp(3rem, 14vw, 6rem); font-weight: 800; font-stretch: 76%; line-height: .93; color: var(--foil); }
+.shop-text h1 span { display: block; }
+.shop-text p { font-size: 1.12rem; line-height: 1.45; max-width: 27rem; }
+.shop-try { position: relative; z-index: 2; display: grid; gap: .6rem; }
+.prices { display: flex; gap: .5rem; }
+.prices button { flex: 1 1 0; display: grid; justify-items: center; line-height: 1.2; padding: .6rem .9rem; border: 1.5px solid var(--edge); border-radius: .8rem; background: var(--plate); color: var(--ink); font: inherit; font-weight: 600; cursor: pointer; transition: background .2s, border-color .2s; }
+.prices b { font-family: var(--print); font-size: 1.25rem; font-weight: 600; }
+.prices button:hover { border-color: var(--ink); }
+.prices [data-price="fits"] { --light: #0a7350; } .prices [data-price="tight"] { --light: #9a5a05; } .prices [data-price="over"] { --light: #b32419; }
+.prices button[aria-pressed="true"] { border-color: var(--foil); box-shadow: inset 0 0 0 1px var(--foil); }  /* its colour comes with the answer */
+.shop[data-answer] .prices button[aria-pressed="true"] { background: var(--light); border-color: #fff; box-shadow: none; color: #fff; }
+.verdict { min-height: 1.5em; font-weight: 700; font-size: 1.1rem; }
+@media (max-width: 73.99rem) { .shop-text { display: contents; } .shop-text h1, .shop-text p { position: relative; z-index: 2; } .shop-text .row { order: 1; } .shop { gap: .9rem; } }
+@media (max-width: 40rem) { .shop { padding-top: 5.4rem; padding-bottom: 5rem; } .shop::after { height: 4.5rem; } .shop-view { margin-bottom: -1.6rem; } .shop-text .row { width: 100%; flex-wrap: nowrap; gap: .5rem; } .shop-text .btn { flex: 1 1 auto; padding-inline: .4rem; font-size: .92rem; } }
+@media (min-width: 40.01rem) { .shop-view { aspect-ratio: 16 / 9; } .shop-scene { right: 0; } }
+@media (min-width: 74rem) {
+  .shop::after { height: 12%; }  /* stays below the button on the stand */
+  .shop { height: max(36rem, min(100svh, 47vw)); align-content: start; padding-top: 7rem; gap: 1.5rem; }
+  .shop-view { position: absolute; inset: 0 0 0 auto; z-index: -1; margin: 0; height: 100%; aspect-ratio: 16 / 9; }
+  .shop-back { -webkit-mask: linear-gradient(90deg, transparent, rgb(0 0 0 / .25) 9%, #000 30%); mask: linear-gradient(90deg, transparent, rgb(0 0 0 / .25) 9%, #000 30%); }
+  .shop::before { content: ""; position: absolute; inset: 0; z-index: -1; background: linear-gradient(90deg, rgb(var(--veil) / .9) 26%, rgb(var(--veil) / .78) 42%, transparent 58%); }
+  .shop-text h1 { font-size: clamp(2.6rem, min(8.7svh, 3.9vw), 5.2rem); }
+  .shop-text h1 span { display: inline; }
+  .shop-text p { max-width: 25rem; }
+  .shop-try { width: 22rem; }
 }
-@media (max-width: 40rem) {
-  .front-left h1 { font-size: clamp(2.7rem, 13vw, 3.4rem); }
-  .front-left p { font-size: 1.05rem; line-height: 1.4; }
-  .turn-back { gap: .9rem; padding-inline: 1.3rem; grid-template-columns: minmax(0, 1fr); }
-  .turn-back .frame { inset: .5rem; }
-  .turn-back h2 { font-size: 2.3rem; }
-  .pay-map { height: auto; max-height: 14.5rem; }
-  .pay-map text { font-size: 19px; }
-  .pay-note { line-height: 1.3; }
-  .pay-note b { font-size: 1.15rem; }
-  .pay-note .soft { font-size: .92rem; }
-  :is(.front-left, .turn-back) .row { flex-wrap: nowrap; align-items: stretch; gap: .5rem; }
-  .front :is(.front-left, .turn-back) .btn { flex: 1 1 auto; padding-inline: .3rem; font-size: .88rem; white-space: nowrap; }
-}
-@media (min-width: 58rem) {
-  .front { grid-template-columns: repeat(2, minmax(0, 1fr)); min-height: 38rem; }
-  .front-left { border-radius: 1.3rem 0 0 1.3rem; padding: 3rem 3.2rem 9.5rem; gap: 1.5rem; }
-  .front-left p { font-size: 1.25rem; }
-  .front-right { grid-area: 1 / 2; border-radius: 0 1.3rem 1.3rem 0; padding: 2rem 3rem; }
-  .front-right::before { inset: 0 auto 0 0; width: 2rem; height: auto; border-top: 0; border-left: 2px dashed var(--foil); background: linear-gradient(90deg, rgb(13 19 48 / .28), transparent); }
-  .groove { inset: 0 auto 0 0; width: 2.4rem; height: auto; background: linear-gradient(90deg, rgb(0 0 0 / .5), transparent); }
-  .turn { grid-area: 1 / 2; transform-origin: left; }
-  .front.open .turn { transform: rotateY(-180deg); }
-  .front:not(.open) .turn:hover { transform: rotateY(-9deg); transition-duration: .5s; }
-  .front-cover { border-radius: 0 1.3rem 1.3rem 0; }
-  .turn-back { gap: 1.1rem; padding: 2.4rem 3.2rem; border-radius: 1.3rem 0 0 1.3rem; transform: rotateY(180deg); }
-  .front::after { opacity: 0; transition: opacity .2s calc(var(--turn) - .2s); }
-  .front.open::after { opacity: 1; transition-delay: 0s; }
-}
+
+
+.promise { position: relative; isolation: isolate; overflow: hidden; background: var(--cover) radial-gradient(120% 90% at 0 0, rgb(255 255 255 / .1), transparent 60%); color: var(--cover-ink); }
+.promise .btn { min-height: 3.2rem; border-color: var(--foil); color: var(--foil); background: color-mix(in srgb, var(--cover) 88%, transparent); }
+.promise .btn:hover { background: color-mix(in srgb, var(--cover) 80%, #fff); }
+.promise .btn.main { background: var(--foil); color: var(--foil-ink); }
+.promise .btn.main:hover { background: var(--foil-bright); }
+.promise :focus-visible { outline-color: #fff; }
 
 /* A receipt is read, then printed as entries */
 .reader { display: grid; gap: 2rem; }
@@ -886,17 +852,12 @@ dialog hr { border: 0; border-top: 1px solid var(--rule); margin: 1.25rem 0; }
 .promise li span { color: var(--cover-soft); }
 @media (min-width: 58rem) { .promise { padding: 3rem 3.5rem; } }
 @media (max-width: 40rem) {
-  :is(.front-left, .promise, .turn-back) .row { width: 100%; }
+  .promise .row { width: 100%; }
   .promise .btn { flex: 1 1 100%; }
-  .front::after { right: 1rem; width: 1.35rem; height: 3.6rem; }
-  :is(.front-left, .front-cover, .promise, .turn-back)::before { --wave: 34rem; }
+  .promise::before { --wave: 34rem; }
   .open-cover::before { --wave: 18rem; --in: 9.5rem; }
-  .front { margin-bottom: 3rem; }
   .public section { margin-bottom: 3rem; }
 }
-@media (max-width: 57.99rem) { .front-left h1 { max-width: min(100%, 5.2em); } }
-@media (max-width: 24rem) { .front::after { height: 2.1rem; } .front-left { padding-top: 2.2rem; } .front :is(.front-left, .turn-back) .btn { flex: 1 1 0; white-space: normal; } }
-@media (min-width: 40.01rem) { .touch-only { display: none; } }
 
 /* ── Admin ──────────────────────────────────────────────────────────────── */
 .public :is(.admin-top, .admin-users) { margin-bottom: var(--gap); }
@@ -937,10 +898,10 @@ dialog hr { border: 0; border-top: 1px solid var(--rule); margin: 1.25rem 0; }
 
 /* ── Dark mode: an emerald book with cream pages on a navy desk ─────────────
    A navy book would disappear on a navy desk, so the cover turns green. */
-:root[data-theme="dark"] :is(.hero, .admin-top, .opening-cover, .front, .promise, .reader-art) {
+:root[data-theme="dark"] :is(.hero, .admin-top, .opening-cover, .promise, .reader-art) {
   --cover: #0c5a48; --cover-deep: #094638; --cover-ink: #f3faf6; --cover-soft: #bfe0d3; --foil-ink: #12352c;
 }
-:root[data-theme="dark"] :is(.open-page, .front-right, .corner, .tickets a, .torn, .peek) {
+:root[data-theme="dark"] :is(.open-page, .tickets a, .torn, .peek) {
   --paper: #fcf5e1; --paper-shade: #f1e6c8; --rule: #dfd2ac; --rule-strong: #a08f5c; --ink: #17214f; --ink-soft: #585338;
   --cover: #1b2a6b; --cover-ink: #eef1ff; --foil: #f0c24b; --action: #23389a; --action-ink: #fff;
   --in: #00754e; --out: #e8743b; --in-text: #00633f; --out-text: #a93f0d; --stamp: #7a2a7e; --warn-paper: #fbeeda; --bad-text: #a3231d;
@@ -953,4 +914,3 @@ dialog hr { border: 0; border-top: 1px solid var(--rule); margin: 1.25rem 0; }
 :root[data-theme="dark"] .tabs [aria-current] small { color: #45390f; }
 :root[data-theme="dark"] [role=tab][aria-selected=true] { background: #f0c24b; color: #17214f; }
 :root[data-theme="dark"] .phone-bar [aria-current]:not(.add) { color: #f0c24b; }
-@media (max-width: 57.99rem) { .front-left::before { --wave: 11rem; } }  /* keeps the lines below the small print */

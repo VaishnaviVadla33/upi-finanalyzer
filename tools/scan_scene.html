@@ -1,0 +1,352 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Draws the scene on the first page</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anek+Latin:wght@500..800&family=Chakra+Petch:wght@600&display=block">
+<body style="margin:0;background:#000"><canvas id="c"></canvas>
+<script id="trace" type="x-shader">#version 300 es
+// A path tracer: it follows light from the lens, off up to 5 surfaces, to a lamp.
+// Lengths are in centimetres. The counter is y = 0 and the lens looks towards -z
+precision highp float; precision highp int; precision highp sampler2D;
+layout(location=0) out vec4 outLight; layout(location=1) out vec4 outShape; layout(location=2) out vec4 outColour;
+uniform vec2 size; uniform uint pass; uniform vec3 eye, aim; uniform mat3 turn; uniform vec3 place; uniform float torch, lit;
+uniform sampler2D screenA, screenB, card, cover; uniform float mixAB; uniform bool day;
+const float PI = 3.14159265;
+uint seed;
+float rnd() { seed = seed * 747796405u + 2891336453u; uint w = ((seed >> ((seed >> 28u) + 4u)) ^ seed) * 277803737u; return float((w >> 22u) ^ w) / 4294967296.; }
+float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+float noise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + 1.), f.x), f.y); }
+float fbm(vec2 p) { float s = 0., a = .5; for (int i = 0; i < 5; i++) { s += a * noise(p); p = p * 2.03 + 17.1; a *= .5; } return s; }
+mat2 rot(float a) { float c = cos(a), s = sin(a); return mat2(c, -s, s, c); }
+
+// ── Shapes ──
+float block(vec3 p, vec3 b, float r) { vec3 q = abs(p) - b + r; return length(max(q, 0.)) + min(max(q.x, max(q.y, q.z)), 0.) - r; }
+float slab(vec3 p, vec2 b, float corner, float half_, float r) {
+  vec2 q = abs(p.xy) - b + corner; float d = length(max(q, 0.)) + min(max(q.x, q.y), 0.) - corner;
+  vec2 w = vec2(d, abs(p.z) - half_) + r; return min(max(w.x, w.y), 0.) + length(max(w, 0.)) - r; }
+float disc(vec3 p, float r, float h, float e) { vec2 w = vec2(length(p.xz) - r, abs(p.y) - h) + e; return min(max(w.x, w.y), 0.) + length(max(w, 0.)) - e; }
+vec3 inStand(vec3 p) { p -= vec3(-5.2, 0, -5.); p.xz = rot(.2) * p.xz; return p; }
+vec3 inCard(vec3 p) { p = inStand(p) - vec3(0, 1.2, 0); p.yz = rot(-.13) * p.yz; return p - vec3(0, 7.3, 0); }
+vec3 inDock(vec3 p) { p -= vec3(8.2, 0, 2.5); p.xz = rot(-.2) * p.xz; return p; }
+vec3 inBook(vec3 p) { p -= vec3(-15.8, 1.35, 3.2); p.xz = rot(-.32) * p.xz; return p; }
+vec3 inPhone(vec3 p) { return (p - place) * turn; }
+const vec3 COINS[6] = vec3[](vec3(1.6, .1, 5.6), vec3(1.75, .3, 5.5), vec3(1.5, .5, 5.65), vec3(-1.5, .1, 7.2), vec3(2.9, .1, 8.9), vec3(-11.0, 2.8, 8.4));
+float coins(vec3 p) { float d = 1e9; for (int i = 0; i < 6; i++) d = min(d, disc(p - COINS[i], i % 2 == 0 ? 1.3 : 1.18, .095, .03)); return d; }
+vec3 inGlass(vec3 p) { return p - vec3(-14.6, 0, -8.5); }
+float glass(vec3 p) { p = inGlass(p); float a = atan(p.z, p.x), r = 2.25 + p.y * .1 + .045 * cos(a * 14.) * smoothstep(6.6, 5.4, p.y); return max((length(p.xz) - r) * .9, abs(p.y - 4.) - 4.); }
+float phone(vec3 q) { return min(slab(q, vec2(3.7, 7.8), 1.05, .4, .16), block(q - vec3(3.72, 2.2, 0), vec3(.06, 1., .13), .05)); }
+float book(vec3 p) {
+  float pages = block(p - vec3(.15, 0, 0), vec3(6.6, 1.1, 9.1), .05);
+  float covers = min(block(p - vec3(0, 1.22, 0), vec3(7., .13, 9.5), .12), block(p + vec3(0, 1.22, 0), vec3(7., .13, 9.5), .12));
+  return min(min(pages, covers), block(p + vec3(6.95, 0, 0), vec3(.16, 1.33, 9.5), .15)); }
+float dock(vec3 p) { p = inDock(p); float b = block(p - vec3(0, 1.1, 0), vec3(4.9, 1.1, 2.9), .28); vec3 q = p - vec3(0, 1.4, .3); q.yz = rot(-.24) * q.yz; return max(b, -block(q - vec3(0, 1.5, 0), vec3(3.95, 1.6, .5), .05)); }
+float stand(vec3 p) { p = inStand(p); return block(p - vec3(0, .85, 0), vec3(5.6, .85, 2.2), .28); }
+float paper(vec3 p) { return slab(inCard(p), vec2(5., 7.), .45, .16, .05); }
+// 1 phone, 2 card, 3 stand, 4 dock, 5 book, 6 coins, 7 glass
+float map(vec3 p) { return min(min(min(phone(inPhone(p)), paper(p)), min(stand(p), dock(p))), min(min(book(inBook(p)), coins(p)), glass(p))); }
+int which(vec3 p) { float d[7] = float[](phone(inPhone(p)), paper(p), stand(p), dock(p), book(inBook(p)), coins(p), glass(p)); int k = 0; for (int i = 1; i < 7; i++) if (d[i] < d[k]) k = i; return k + 1; }
+vec3 facing(vec3 p) { vec2 e = vec2(1, -1) * .0025; return normalize(e.xyy * map(p + e.xyy) + e.yyx * map(p + e.yyx) + e.yxy * map(p + e.yxy) + e.xxx * map(p + e.xxx)); }
+float hit(vec3 o, vec3 d, float far) {
+  vec3 a = (vec3(-25, 0, -13) - o) / d, b = (vec3(17, 27, 15) - o) / d, lo = min(a, b), hi = max(a, b);
+  float t = max(max(lo.x, lo.y), max(lo.z, 0.)), end = min(min(hi.x, min(hi.y, hi.z)), far);
+  for (int i = 0; i < 110 && t < end; i++) { float s = map(o + d * t); if (s < .0012 + t * .00002) return t; t += s; }
+  return -1.; }
+
+// ── The street behind, out of focus: every lamp becomes a disc, as in a real lens ──
+// The same street in the morning: sky, soft house fronts and trees, all out of focus
+vec3 morning(vec3 d) {
+  vec3 sky = mix(vec3(1.25, 1.02, .74), vec3(.50, .78, 1.12), smoothstep(-.06, .42, d.y));
+  if (d.z > -.05) return mix(vec3(.80, .74, .66), sky, .5) * .62;
+  vec2 p = d.xy / -d.z; vec3 c = sky * .92;
+  for (int i = 0; i < 9; i++) {  // house fronts with very soft edges
+    float f = float(i), x = mix(-1.05, .85, (f + .6 * hash(vec2(f, 2.2))) / 9.), w = mix(.05, .12, hash(vec2(f, 6.1))), h = mix(-.03, .16, hash(vec2(f, 8.8)));
+    vec3 wall = mix(vec3(1.05, .78, .44), mix(vec3(.86, .46, .30), vec3(.46, .66, .62), step(.6, hash(vec2(f, 4.4)))), hash(vec2(f, 3.1)));
+    c = mix(c, mix(wall, sky, .25) * (.85 + .4 * fbm(p * vec2(9., 5.) + f)), smoothstep(w + .055, w - .055, abs(p.x - x)) * smoothstep(h + .06, h - .06, p.y) * .8); }
+  float tree = smoothstep(.42, .62, fbm(p * 6. + 3.) * .55 + smoothstep(.10, .42, p.x) * .30 + smoothstep(-.02, .20, p.y) * .22);
+  c = mix(c, mix(vec3(.20, .36, .13), vec3(.66, .74, .26), fbm(p * 14.)), tree * .85);
+  c += vec3(.55, .36, .14) * exp(-dot((p - vec2(-.42, .10)) * vec2(1.6, 3.), (p - vec2(-.42, .10)) * vec2(1.6, 3.)) * 5.);  // the low sun
+  c = mix(c, vec3(.92, .76, .56) * (.8 + .4 * fbm(p * 8.)), smoothstep(-.055, -.15, p.y) * .75);  // the road
+  for (int i = 0; i < 70; i++) {  // sun between leaves and on windows: discs, as in a real lens
+    float f = float(i), a = hash(vec2(f, 1.7)), b = hash(vec2(f, 5.1)), g = hash(vec2(f, 9.4)); bool leaf = i < 38;
+    vec2 q = leaf ? vec2(.02 + .55 * a, .01 + .27 * b) : vec2(mix(-1., .8, a), -.10 + .20 * b);
+    float r = mix(.010, leaf ? .034 : .026, g * g), e = length(p - q); if (e > r) continue;
+    vec3 col = leaf ? mix(vec3(.50, .72, .22), vec3(1.7, 1.55, .70), hash(vec2(f, 7.7))) : mix(vec3(2.1, 1.5, .8), vec3(1.9, 1.8, 1.6), a);
+    c = mix(c, col, smoothstep(r, r - .004, e) * (.55 + .45 * smoothstep(r * .4, r * .95, e)) * mix(.30, .85, hash(vec2(f, 3.3)))); }
+  return c; }
+
+vec3 street(vec3 d) {
+  if (day) return morning(d);
+  vec3 c = mix(vec3(.0050, .0075, .014), vec3(.0015, .0025, .0055), smoothstep(-.1, .4, d.y));
+  if (d.z > -.05) return c * .6;
+  vec2 p = d.xy / -d.z;
+  c += vec3(.030, .013, .005) * exp(-pow((p.y + .13) * 9., 2.)) * (.5 + fbm(p * 5.));
+  for (int i = 0; i < 74; i++) {
+    float f = float(i), a = hash(vec2(f, 1.7)), b = hash(vec2(f, 5.1)), g = hash(vec2(f, 9.4));
+    float near = hash(vec2(f, 12.9)); near *= near;  // near lamps are big and high, far ones small and low
+    vec2 q = vec2(mix(-1., .8, a), -.135 + mix(.03, .34, near) * (.25 + b) - .035 * step(.8, b));
+    float r = mix(.0085, .032, near), e = length(p - q);
+    if (e > r) continue;
+    vec3 col = g < .62 ? vec3(1., .46, .13) : g < .84 ? vec3(1., .72, .40) : g < .94 ? vec3(.30, .58, .66) : vec3(.90, .13, .06);
+    float grain = .85 + .3 * noise(p * 260. + f);
+    c += col * mix(.05, .62, pow(hash(vec2(f, 3.3)), 2.)) * mix(1.5, .75, near) * smoothstep(r, r - .0035, e) * (.62 + .55 * smoothstep(r * .45, r * .97, e)) * grain;
+  }
+  return c; }
+
+// ── Lamps ──
+#define LAMP (day ? vec3(-27., 36., 13.) : vec3(-7., 42., 25.))  // by day it is the sun
+uniform float lampPower;
+#define LAMP_LIGHT (day ? vec3(1., .84, .60) * 215. : vec3(1., .72, .46) * lampPower)
+const vec3 RIM = vec3(20., 32., -34.);
+#define RIM_LIGHT (day ? vec3(.80, .90, 1.) * 9. : vec3(.42, .68, 1.) * 26.)
+const float LAMP_R = 4.6, RIM_R = 8.;
+// The screen lights the counter more strongly than a real one would, so the verdict is felt as well as read
+vec3 screenAt(vec2 uv) { return mix(texture(screenA, uv).rgb, texture(screenB, uv).rgb, mixAB) * lit; }
+uniform vec3 tint;  // colour of the answer: green, amber or red
+vec3 screenGlow(vec2 uv) { return mix(textureLod(screenA, uv, 8.).rgb, tint, mixAB) * lit; }
+float ball(vec3 o, vec3 d, vec3 c, float r) { vec3 q = o - c; float b = dot(q, d), h = b * b - dot(q, q) + r * r; if (h < 0.) return -1.; float t = -b - sqrt(h); return t > 0. ? t : -1.; }
+
+struct Skin { vec3 colour; float rough, metal; vec3 glow, n; float coat; };
+vec3 wood(vec2 p, vec3 a, vec3 b) { float g = fbm(vec2(p.x * .35, p.y * 5.)); float ring = .5 + .5 * sin((p.y + g * 2.2 + fbm(p * .3) * 3.) * 5.); return mix(a, b, clamp(ring * .55 + g * .6, 0., 1.)); }
+float drops(vec2 p) { float h = 0.; for (int k = 0; k < 2; k++) { float s = k == 0 ? .85 : 2.1; vec2 q = p * s + float(k) * 31.7, i = floor(q);
+  for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) { vec2 c = i + vec2(x, y); float r = hash(c + 4.2); if (r < .60) continue; vec2 m = c + .25 + .5 * vec2(hash(c), hash(c + 7.7)); float e = length((q - m) * vec2(1., .92 + .2 * r)) / mix(.1, .33, fract(r * 7.)); if (e < 1.) h = max(h, sqrt(1. - e * e) * mix(.1, .33, fract(r * 7.)) / s * .5); } } return h; }
+float puddle(vec2 p) { return smoothstep(.47, .56, fbm(p * .105 + vec2(3.3, 8.1))); }
+
+Skin table(vec3 p) {
+  Skin s; s.metal = 0.; s.glow = vec3(0); s.coat = 1.;
+  float plank = floor(p.z / 7.5 + .3), edge = abs(fract(p.z / 7.5 + .3) - .5) * 7.5;
+  s.colour = wood(vec2(p.x * .6 + plank * 41., p.z * .55 + plank * 13.), vec3(.030, .015, .008), vec3(.115, .056, .026));
+  float gap = smoothstep(3.75, 3.66, edge);
+  if (day) {  // dry, and lighter in the sun
+    s.colour = wood(vec2(p.x * .6 + plank * 41., p.z * .55 + plank * 13.), vec3(.27, .155, .080), vec3(.50, .325, .185)) * mix(.35, 1., gap);
+    float b = fbm(p.xz * vec2(1.2, 7.)); s.n = normalize(vec3(-(fbm((p.xz + vec2(.05, 0)) * vec2(1.2, 7.)) - b), 4., -(fbm((p.xz + vec2(0, .05)) * vec2(1.2, 7.)) - b)));
+    s.rough = .30 + .15 * b; return s; }
+  s.colour *= mix(.15, 1., gap);
+  float w = puddle(p.xz), e = .02, h = drops(p.xz);
+  vec2 g = vec2(drops(p.xz + vec2(e, 0)) - h, drops(p.xz + vec2(0, e)) - h) / e;
+  float bump = fbm(p.xz * vec2(1.2, 7.)); vec2 gb = vec2(fbm((p.xz + vec2(.05, 0)) * vec2(1.2, 7.)) - bump, fbm((p.xz + vec2(0, .05)) * vec2(1.2, 7.)) - bump);
+  s.n = normalize(vec3(-g.x, 1., -g.y) + vec3(-gb.x, 0., -gb.y) * .35 * (1. - w));
+  s.rough = h > 0. ? .03 : mix(.13 + .12 * bump, .03, w); s.colour *= mix(1., .55, w); return s; }
+
+Skin object(int k, vec3 p, vec3 n) {
+  Skin s; s.n = n; s.glow = vec3(0); s.metal = 0.; s.coat = 1.; s.rough = .5; s.colour = vec3(.5);
+  if (k == 1) { vec3 q = inPhone(p);
+    if (q.z > .33 && abs(q.x) < 3.56 && abs(q.y) < 7.66) {
+      s.colour = vec3(.004); s.rough = .045; s.n = turn * vec3(0, 0, 1);
+      vec2 a = abs(q.xy) - vec2(3.42, 7.5) + .82; float e = length(max(a, 0.)) + min(max(a.x, a.y), 0.) - .82;
+      if (e < 0.) s.glow = screenAt(vec2(q.x / 6.84 + .5, .5 - q.y / 15.)) * 1.15;
+      if (length(q.xy - vec2(0, 7.08)) < .17) s.glow = vec3(0);
+    } else { s.colour = vec3(.42, .43, .46); s.metal = 1.; s.rough = .24; if (q.z < -.3) { s.colour = vec3(.02, .06, .05); s.metal = 0.; s.rough = .3; } }
+  } else if (k == 2) { vec3 q = inCard(p); s.rough = .22; s.colour = vec3(.72);
+    if (q.z > .1) { s.colour = texture(card, vec2(q.x / 10. + .5, .5 - q.y / 14.)).rgb * .86; s.rough = .16; }
+  } else if (k == 3 || k == 4) { vec3 q = k == 3 ? inStand(p) : inDock(p); s.colour = wood(vec2(q.x * .7, q.y * .7 + q.z * .8 + float(k) * 9.), vec3(.20, .092, .036), vec3(.40, .215, .095)); s.rough = .34;
+  } else if (k == 5) { vec3 q = inBook(p); bool leaves = abs(q.y) < 1.08 && q.x > -6.75;
+    if (leaves) { float l = noise(vec2(q.y * 46., (abs(n.x) > .5 ? q.z : q.x) * .12)); s.colour = mix(vec3(.42, .36, .25), vec3(.80, .74, .58), l); s.rough = .85; s.coat = .3; }
+    else { float weave = sin(q.x * 58.) * sin(q.z * 58.); s.colour = vec3(.010, .125, .088) * (1. + .22 * weave) * (.8 + .4 * fbm(q.xz)); s.rough = .62; s.coat = .6;
+      if (q.y > 1.2) { vec4 f = texture(cover, vec2(q.x / 14. + .5, q.z / 19. + .5)); if (f.r > .4) { s.colour = vec3(.98, .66, .22); s.metal = .4; s.rough = .33 + .1 * noise(q.xz * 30.); } } }
+  } else if (k == 6) { s.metal = 1.; int c = 0; float best = 1e9; for (int i = 0; i < 6; i++) { float e = distance(p, COINS[i]); if (e < best) { best = e; c = i; } }
+    vec3 q = p - COINS[c]; float r = length(q.xz); s.colour = c % 2 == 0 ? vec3(.80, .58, .28) : vec3(.66, .65, .62); s.rough = .2 + .15 * noise(p.xz * 5.);
+    if (n.y > .8) { float ring = smoothstep(.05, .0, abs(r - .98)); vec2 w = q.xz * 5. + float(c) * 7.; float relief = smoothstep(.9, .5, r); s.n = normalize(n + vec3(q.x, 0, q.z) * ring * .5 + vec3(noise(w) - .5, 0, noise(w + 9.) - .5) * .5 * relief); s.rough = .27; s.colour *= .75 + .4 * noise(q.xz * 2. + float(c)); }
+    else { s.n = normalize(n + .25 * vec3(sin(atan(q.z, q.x) * 90.), 0, 0)); }
+  }
+  return s; }
+
+vec3 around(vec3 n, vec3 v) { vec3 u = normalize(cross(abs(n.y) < .9 ? vec3(0, 1, 0) : vec3(1, 0, 0), n)); return u * v.x + cross(n, u) * v.y + n * v.z; }
+vec3 scatter(vec3 n) { float a = 2. * PI * rnd(), z = rnd(); return around(n, vec3(cos(a) * sqrt(z), sin(a) * sqrt(z), sqrt(1. - z))); }
+bool open(vec3 p, vec3 d, float far) { return hit(p, d, far) < 0.; }
+vec3 lampShare(vec3 p, vec3 n, vec3 at, float r, vec3 light) {
+  vec3 to = at - p; float far2 = dot(to, to), cosMax = sqrt(max(0., 1. - r * r / far2)), z = mix(cosMax, 1., rnd()), a = 2. * PI * rnd(), s = sqrt(1. - z * z);
+  vec3 d = around(to / sqrt(far2), vec3(cos(a) * s, sin(a) * s, z)); float c = dot(n, d);
+  return c > 0. && open(p, d, sqrt(far2) - r) ? light * c * 2. * (1. - cosMax) : vec3(0); }
+vec3 screenShare(vec3 p, vec3 n) {
+  vec2 uv = vec2(rnd(), rnd()); vec3 q = place + turn * vec3((uv.x - .5) * 6.7, (.5 - uv.y) * 14.8, .43), to = q - p; float r2 = dot(to, to); vec3 d = to / sqrt(r2);
+  float c = dot(n, d), e = -dot(d, turn * vec3(0, 0, 1)); if (c <= 0. || e <= 0.) return vec3(0);
+  return open(p, d, sqrt(r2) - .06) ? screenGlow(uv) * 26. * c * e * 99.2 / max(r2, .5) / PI : vec3(0); }
+vec3 torchShare(vec3 p, vec3 n) {
+  if (torch <= 0.) return vec3(0); vec3 q = place + turn * vec3(-2.2, 6., -.6), to = q - p; float r2 = dot(to, to); vec3 d = to / sqrt(r2);
+  float beam = smoothstep(.80, .97, dot(d, turn * vec3(0, 0, 1))); return beam > 0. && dot(n, d) > 0. && open(p, d, sqrt(r2) - .3) ? vec3(.86, .94, 1.) * torch * beam * dot(n, d) / r2 : vec3(0); }
+
+vec3 gloss(vec3 p, vec3 n, vec3 d, float a2, vec3 fres, vec3 at, float r, vec3 light) {
+  vec3 to = at - p; float far2 = dot(to, to), cosMax = sqrt(max(0., 1. - r * r / far2)), z = mix(cosMax, 1., rnd()), a = 2. * PI * rnd(), s = sqrt(1. - z * z);
+  vec3 l = around(to / sqrt(far2), vec3(cos(a) * s, sin(a) * s, z)), h = normalize(l - d); float c = dot(n, l), k = max(0., dot(n, h)), b = k * k * (a2 * a2 - 1.) + 1.;
+  float share = a2 * a2 / (PI * b * b) * .25 / max(.08, max(c, -dot(n, d))); if (c <= 0. || share < 1e-4) return vec3(0);
+  return open(p, l, sqrt(far2) - r) ? light * fres * share * c * 2. * PI * (1. - cosMax) : vec3(0); }
+
+void main() {
+  seed = uint(gl_FragCoord.x) * 1973u + uint(gl_FragCoord.y) * 9277u + pass * 26699u; seed ^= seed >> 13u; rnd(); rnd();
+  vec2 px = (gl_FragCoord.xy + vec2(rnd() + rnd() - 1., rnd() + rnd() - 1.) * .75 - .5 * size) / size.y;
+  vec3 f = normalize(aim - eye), u = normalize(cross(f, vec3(0, 1, 0))), v = cross(u, f);
+  vec3 d = normalize(f + (u * px.x + v * px.y) * 2. * tan(radians(15.))), o = eye, straight = d;
+  float focus = 47.5 / dot(d, f) * 1.; float a = 2. * PI * rnd(), r = .30 * sqrt(rnd());  // a small opening, so the card stays readable
+  vec3 sharp = o + d * focus; o += u * cos(a) * r + v * sin(a) * r; d = normalize(sharp - o);
+  vec3 sum = vec3(0), share = vec3(1), shape = vec3(0), first = vec3(0); float depth = 0.; bool seesLamps = true, bare = true;
+  for (int bounce = 0; bounce < 6; bounce++) {
+    float t = hit(o, d, 1e4), g = d.y < 0. ? -o.y / d.y : -1.; int k = 0;
+    if (g > 0. && (o + d * g).z < -24.) g = -1.;
+    if (t > 0. && (g < 0. || t < g)) k = 99; else if (g > 0.) t = g; else t = -1.;
+    if (seesLamps && bare && bounce > 0) { float l = ball(o, d, LAMP, LAMP_R), m = ball(o, d, RIM, RIM_R);
+      if (l > 0. && (t < 0. || l < t)) { sum += min(share * LAMP_LIGHT, vec3(bounce == 1 ? 5. : 1.5)); break; }
+      if (m > 0. && (t < 0. || m < t)) { sum += min(share * RIM_LIGHT, vec3(bounce == 1 ? 3. : 1.)); break; } }
+    if (t < 0.) { vec3 c = street(bounce == 0 ? straight : d); sum += share * c; if (bounce == 0) { depth = 400.; first = vec3(.5); } break; }
+    vec3 p = o + d * t; Skin s;
+    if (k == 99) { k = which(p); s = object(k, p, facing(p)); } else s = table(p);
+    vec3 n = k == 0 ? vec3(0, 1, 0) : facing(p);
+    if (k == 7) { vec3 q = inGlass(p); if (dot(n, d) > 0.) n = -n; float fr = .04 + .96 * pow(1. - max(0., -dot(n, d)), 5.);
+      if (bounce == 0) { shape = n; depth = t; first = vec3(.4); }
+      if (rnd() < fr) { d = reflect(d, n); o = p + n * .01; seesLamps = true; continue; }
+      if (q.y > 6.3) { o = p + d * .02; float t2 = 0.; for (int i = 0; i < 24; i++) { float e = -glass(o); if (e < .004) break; o += d * max(e, .01); vec3 z = inGlass(o); if (z.y < 6.3) break; } vec3 z = inGlass(o); if (z.y >= 6.3) { o += d * .04; share *= .93; continue; } p = o; p.y = 8.02; n = vec3(0, 1, 0); }
+      s.colour = vec3(.50, .25, .11); s.rough = .25; s.metal = 0.; s.glow = vec3(0); s.n = n; s.coat = 0.; }
+    if (dot(s.n, d) > 0.) s.n = normalize(s.n - 1.05 * d * dot(s.n, d));
+    if (bounce == 0) { shape = s.n; depth = t; first = s.glow.r + s.glow.g + s.glow.b > .0 ? min(s.glow, 1.) : s.colour; }
+    if (seesLamps) sum += share * s.glow;
+    o = p + n * .012;
+    float view = max(.001, -dot(s.n, d)), f0 = .04;
+    // Mirror part: rays spread around the mirror direction with the roughness of the surface
+    float a2 = s.rough * s.rough, z = rnd() * .995, ang = 2. * PI * rnd(), ct = sqrt((1. - z) / (1. + (a2 * a2 - 1.) * z)), st = sqrt(max(0., 1. - ct * ct));
+    vec3 half_ = around(s.n, vec3(cos(ang) * st, sin(ang) * st, ct)), mirror = reflect(d, half_);
+    vec3 fres = mix(vec3(f0) * s.coat, s.colour, s.metal); fres += (1. - fres) * pow(1. - max(0., -dot(half_, d)), 5.) * (1. - .7 * s.rough) * max(s.coat, s.metal);
+    float chance = s.metal > .5 ? 1. : clamp(max(fres.r, max(fres.g, fres.b)), .12, .95) * step(.01, s.coat);
+    bool rough = s.rough >= .09;
+    if (rough) sum += min(share * (gloss(o, s.n, d, a2, fres, LAMP, LAMP_R, LAMP_LIGHT) + gloss(o, s.n, d, a2, fres, RIM, RIM_R, RIM_LIGHT)), vec3(bounce == 0 ? 9. : 2.));
+    if (rnd() < chance) { if (dot(mirror, n) <= 0.) break; share *= fres / chance; d = mirror; seesLamps = true; bare = !rough; }
+    else { share *= s.colour * (1. - fres) / (1. - chance);
+      vec3 near = lampShare(o, s.n, LAMP, LAMP_R, LAMP_LIGHT) + screenShare(o, s.n) + torchShare(o, s.n);
+      if (bounce == 0 || rnd() < .5) near += lampShare(o, s.n, RIM, RIM_R, RIM_LIGHT) * (bounce == 0 ? 1. : 2.);
+      vec3 add = share * near; sum += bounce == 0 ? add : min(add, vec3(3)); d = scatter(s.n); seesLamps = false; }
+    if (bounce > 1) { float keep = clamp(max(share.r, max(share.g, share.b)), .05, 1.); if (rnd() > keep) break; share /= keep; }
+  }
+  if (!(dot(sum, vec3(1)) < 1e4)) sum = vec3(0);
+  outLight = vec4(min(sum, vec3(14)), 1); outShape = vec4(shape, depth); outColour = vec4(first, 1);
+}
+</script>
+<script id="clean" type="x-shader">#version 300 es
+// Removes the last noise, without crossing an edge of a shape or a printed line
+precision highp float; uniform sampler2D light, shape, colour; uniform float passes, gap, limit; out vec4 result;
+void main() { ivec2 p = ivec2(gl_FragCoord.xy), m = textureSize(light, 0) - 1; float k0 = gap < 1.5 ? 1. / passes : 1.;
+  vec3 c = texelFetch(light, p, 0).rgb * k0; vec4 s = texelFetch(shape, p, 0) / passes; vec3 a = texelFetch(colour, p, 0).rgb / passes, sum = vec3(0); float all = 0.;
+  if (gap < 1.5) { vec3 top = vec3(0); float second = 0., best = 0.;  // a lone white dot becomes as bright as its second brightest neighbour
+    for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) if (x != 0 || y != 0) { float l = dot(texelFetch(light, clamp(p + ivec2(x, y), ivec2(0), m), 0).rgb, vec3(k0)); if (l > best) { second = best; best = l; } else second = max(second, l); }
+    float l = dot(c, vec3(1)); if (l > second * 1.8 + .02) c *= second / l; }
+  for (int y = -2; y <= 2; y++) for (int x = -2; x <= 2; x++) { ivec2 q = clamp(p + ivec2(x, y) * int(gap), ivec2(0), m);
+    vec3 c2 = texelFetch(light, q, 0).rgb * k0; vec4 s2 = texelFetch(shape, q, 0) / passes; vec3 a2 = texelFetch(colour, q, 0).rgb / passes;
+    vec3 dc = (c2 - c) / (.06 + max(c, c2)); float w = exp(-float(x * x + y * y) / 4. - dot(s.xyz - s2.xyz, s.xyz - s2.xyz) * 30. - abs(s.w - s2.w) * .5 - dot(a - a2, a - a2) * 900. - dot(dc, dc) * limit);
+    sum += c2 * w; all += w; }
+  result = vec4(sum / all, 1); }
+</script>
+<script id="film" type="x-shader">#version 300 es
+// Film look, last step: soft glow around bright lights, one tone curve, cool shadows and warm lights
+precision highp float; uniform sampler2D light, glow1, glow2; uniform vec2 size; uniform bool day; out vec4 result;
+vec3 curve(vec3 x) { return clamp((x * (2.51 * x + .03)) / (x * (2.43 * x + .59) + .14), 0., 1.); }
+void main() { vec2 uv = gl_FragCoord.xy / size; vec3 c = texture(light, uv).rgb;
+  c = c * .93 + texture(glow1, uv).rgb * .05 + texture(glow2, uv).rgb * .05;
+  float v = length((uv - vec2(.56, .5)) * vec2(1., .8)); if (!day) c *= 1. - smoothstep(.35, .95, v) * .55;
+  c = curve(c * (day ? .57 : 1.05)); float l = dot(c, vec3(.3, .59, .11));
+  c = mix(vec3(l), c, 1.06); c += vec3(-.002, .001, .006) * (1. - smoothstep(0., .25, l)); c *= mix(vec3(1), vec3(1.03, 1., .95), smoothstep(.4, 1., l));
+  c = pow(max(c, 0.), vec3(1. / 2.2)); result = vec4(vec2(uv.x, 1. - uv.y) * 0. + c.rg, c.b, 1); }
+</script>
+<script id="soften" type="x-shader">#version 300 es
+precision highp float; uniform sampler2D light; uniform vec2 step_; out vec4 result;
+void main() { vec2 uv = gl_FragCoord.xy / vec2(textureSize(light, 0)); vec3 s = vec3(0); float a = 0.; for (int i = -20; i <= 20; i++) { float w = exp(-float(i * i) / 130.); s += min(texture(light, uv + step_ * float(i)).rgb, vec3(6)) * w; a += w; } result = vec4(s / a, 1); }
+</script>
+<script>
+const canvas = document.getElementById('c'), gl = canvas.getContext('webgl2', { preserveDrawingBuffer: true, powerPreference: 'high-performance' });
+gl.getExtension('EXT_color_buffer_float'); gl.getExtension('EXT_float_blend'); gl.getExtension('OES_texture_float_linear');
+const read = id => document.getElementById(id).textContent;
+function program(id) {
+  const p = gl.createProgram();
+  [[gl.VERTEX_SHADER, '#version 300 es\nvoid main(){gl_Position=vec4(vec2(gl_VertexID%2,gl_VertexID/2)*4.-1.,0,1);}'], [gl.FRAGMENT_SHADER, read(id)]].forEach(([type, text]) => {
+    const s = gl.createShader(type); gl.shaderSource(s, text); gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw Error(id + ': ' + gl.getShaderInfoLog(s)); gl.attachShader(p, s); });
+  gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(p));
+  const at = {}; return { use() { gl.useProgram(p); }, at: n => at[n] ??= gl.getUniformLocation(p, n) };
+}
+function target(w, h, count) {
+  const frame = gl.createFramebuffer(), maps = []; gl.bindFramebuffer(gl.FRAMEBUFFER, frame);
+  for (let i = 0; i < count; i++) { const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA32F, w, h);
+    for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.LINEAR); for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + i, gl.TEXTURE_2D, t, 0); maps.push(t); }
+  gl.drawBuffers(maps.map((_, i) => gl.COLOR_ATTACHMENT0 + i)); return { frame, maps, w, h };
+}
+function picture(paint, w, h) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d'); paint(g, w, h);
+  const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.texImage2D(gl.TEXTURE_2D, 0, gl.SRGB8_ALPHA8, gl.RGBA, gl.UNSIGNED_BYTE, c); gl.generateMipmap(gl.TEXTURE_2D);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE); return t;
+}
+function bind(unit, map) { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, map); }
+
+// ── What is printed on things ──
+// The QR on the card is real: it opens the demo
+const QR = '1fc6837f,1048f441,1758745d,1753cd5d,17551f5d,10557941,1fd5557f,1c1400,17c8c87c,17a21ff1,1d657970,119141da,2e0ea0c,171c9ef1,5ca688c,c075622,1779c90c,11b083f5,14d9ed74,13834582,1adf39f7,12951f,1fc3f35c,1054b310,175869f7,17521d0f,1756e97e,104df7ca,1fd7aa34'.split(',').map(r => BigInt('0x' + r).toString(2).padStart(29, '0'));
+const T = (g, text, x, y, size, colour, weight = 700, family = 'Anek Latin', align = 'center') => { g.font = `${weight} ${size}px "${family}", "Segoe UI", sans-serif`; g.fillStyle = colour; g.textAlign = align; g.textBaseline = 'alphabetic'; g.fillText(text, x, y); };
+function qr(g, x, y, s) { const n = QR.length, u = s / n; g.fillStyle = '#0b1020'; QR.forEach((row, j) => [...row].forEach((v, i) => { if (v === '1') g.fillRect(x + i * u, y + j * u, u + .6, u + .6); })); }
+function paintCard(g, w, h) { g.fillStyle = '#f6f1e2'; g.fillRect(0, 0, w, h); g.fillStyle = '#17214f'; g.fillRect(0, 0, w, 250);
+  T(g, 'Meena Tiffin Centre', w / 2, 118, 78, '#f4d58a', 800); T(g, 'Scan to pay', w / 2, 200, 54, '#fff', 600); qr(g, 130, 320, w - 260); T(g, 'Any UPI app', w / 2, h - 90, 56, '#17214f', 700); }
+function paintCover(g, w, h) { g.fillStyle = '#000'; g.fillRect(0, 0, w, h); g.strokeStyle = '#fff'; g.lineWidth = 7; g.strokeRect(70, 60, w - 130, h - 120); g.lineWidth = 3; g.strokeRect(88, 78, w - 166, h - 156);
+  T(g, 'FinAnalyzer', w / 2 + 5, h * .46, 118, '#fff', 800); T(g, 'ACCOUNT BOOK', w / 2 + 5, h * .55, 50, '#fff', 700); }
+const LOOK = { scan: null, fits: ['#0b7a55', '#08573f', 'It fits', '₹272 left for today', 'Lunch', '₹120'], tight: ['#a55d04', '#7d4300', 'Just fits', '₹52 left for today', 'Movie', '₹340'], over: ['#c3281c', '#8d150e', 'Too much', '₹507 over today', 'Shoes', '₹899'] };
+const round = (g, x, y, w, h, r, c) => { g.fillStyle = c; g.beginPath(); g.roundRect(x, y, w, h, r); g.fill(); };
+const paintScreen = name => (g, w, h) => {
+  const look = LOOK[name];
+  if (!look) { const s = g.createLinearGradient(0, 0, 0, h); s.addColorStop(0, '#1b2333'); s.addColorStop(1, '#0c111c'); g.fillStyle = s; g.fillRect(0, 0, w, h);
+    T(g, 'Scan and pay', w / 2, 215, 62, '#fff', 700); round(g, 105, 420, w - 210, w - 210, 40, '#efe9d8'); qr(g, 160, 475, w - 320);
+    g.strokeStyle = '#ffd36b'; g.lineWidth = 16; g.lineCap = 'round'; const a = 70, b = w - 70, c = 385, d = 385 + b - a, l = 110;
+    [[a, c, 1, 1], [b, c, -1, 1], [a, d, 1, -1], [b, d, -1, -1]].forEach(([x, y, i, j]) => { g.beginPath(); g.moveTo(x + i * l, y); g.lineTo(x, y); g.lineTo(x, y + j * l); g.stroke(); });
+    T(g, 'Point at the shop’s QR', w / 2, 1190, 50, '#cfd6e6', 600); return; }
+  const [top, low, verdict, rest, what, price] = look, s = g.createLinearGradient(0, 0, 0, h); s.addColorStop(0, top); s.addColorStop(1, low); g.fillStyle = s; g.fillRect(0, 0, w, h);
+  T(g, 'Before you pay', w / 2, 205, 54, 'rgba(255,255,255,.85)', 600); T(g, what, w / 2, 385, 76, '#fff', 700); T(g, price, w / 2, 560, 170, '#fff', 700, 'Chakra Petch');
+  round(g, 55, 690, w - 110, 420, 50, '#fff8e8'); T(g, verdict, w / 2, 880, 138, top, 800); T(g, rest, w / 2, 1010, 60, '#26304f', 700);
+  round(g, 55, 1210, w - 110, 150, 75, name === 'over' ? '#fff8e8' : '#ffd36b'); T(g, name === 'over' ? 'Not now' : 'Open PhonePe', w / 2, 1306, 62, '#17214f', 800); };
+
+// ── The film. Every picture depends only on the time t, in seconds ──
+const ease = (a, b, t) => { const x = Math.min(1, Math.max(0, (t - a) / (b - a))); return x * x * x * (x * (x * 6 - 15) + 10); };
+const lerp = (a, b, k) => a.map((v, i) => v + (b[i] - v) * k);
+const LENGTH = 5;
+function phoneAt(t) {  // place, then pitch, yaw, roll. In from the right, scan, then down into the wooden stand
+  const enter = [[23, 17, 15], [-.10, .55, -.35]], scan = [[6.2, 12.6, 9.2], [-.16, .52, -.05]], above = [[8.35, 14.2, 3.9], [-.24, -.2, 0]], rest = [[8.29, 8.62, 2.02], [-.24, -.2, 0]];
+  let [p, r] = [lerp(enter[0], scan[0], ease(-.5, 1.5, t)), lerp(enter[1], scan[1], ease(-.5, 1.6, t))];
+  const a = ease(2.25, 3.35, t), b = ease(3.0, 3.8, t); p = lerp(lerp(p, above[0], a), rest[0], b); r = lerp(lerp(r, above[1], a), rest[1], b);
+  p[1] += Math.sin(t * 2.1) * .12 * (1 - a) + Math.sin(Math.PI * a) * .5; return [p, r]; }
+function matrix([x, y, z]) { const [a, b, c, d, e, f] = [Math.cos(x), Math.sin(x), Math.cos(y), Math.sin(y), Math.cos(z), Math.sin(z)];
+  const X = [[1, 0, 0], [0, a, -b], [0, b, a]], Y = [[c, 0, d], [0, 1, 0], [-d, 0, c]], Z = [[e, -f, 0], [f, e, 0], [0, 0, 1]], by = (m, n) => m.map(r => n[0].map((_, j) => r.reduce((s, v, i) => s + v * n[i][j], 0)));
+  const m = by(Y, by(X, Z)); return [0, 1, 2].flatMap(j => m.map(r => r[j])); }  // columns
+
+let trace, clean, film, soften, light, work, small, art;
+async function start(w, h) {
+  await Promise.all(['800 40px "Anek Latin"', '600 40px "Chakra Petch"'].map(f => document.fonts.load(f, 'A₹')));
+  canvas.width = w; canvas.height = h; [trace, clean, film, soften] = ['trace', 'clean', 'film', 'soften'].map(program);
+  light = target(w, h, 3); work = [target(w, h, 1), target(w, h, 1)]; small = [0, 1, 2, 3].map(() => target(w >> 2, h >> 2, 1));
+  art = { card: picture(paintCard, 1000, 1400), cover: picture(paintCover, 1000, 1357) }; for (const n in LOOK) art[n] = picture(paintScreen(n), 740, 1623);
+  return gl.getParameter(gl.RENDERER) + (gl.getExtension('WEBGL_debug_renderer_info') ? ' ' + gl.getParameter(37446) : '');
+}
+// Where only the street is seen, as a see-through picture: the page lets rain fall there
+async function street() {
+  await shoot(5, 24); const { w, h } = light, depth = new Float32Array(w * h * 4); gl.bindFramebuffer(gl.FRAMEBUFFER, light.frame); gl.readBuffer(gl.COLOR_ATTACHMENT1); gl.readPixels(0, 0, w, h, gl.RGBA, gl.FLOAT, depth);
+  const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d'), d = g.createImageData(w, h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) d.data[(y * w + x) * 4 + 3] = Math.max(0, Math.min(1, depth[((h - 1 - y) * w + x) * 4 + 3] / 24 / 150 - 1)) * 255;
+  g.putImageData(d, 0, 0); return c.toDataURL('image/png').slice(22); }
+const draw = () => gl.drawArrays(gl.TRIANGLES, 0, 3);
+// result: fits, tight or over; with day- in front for the morning. day-empty leaves the phone out
+async function shoot(t, passes, result = 'fits', shutter = 1 / 60) {
+  const day = result.startsWith('day-'), empty = result.endsWith('empty'); result = empty ? 'fits' : result.replace('day-', '');
+  gl.bindFramebuffer(gl.FRAMEBUFFER, light.frame); gl.viewport(0, 0, light.w, light.h); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
+  trace.use(); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
+  bind(0, art.scan); bind(1, art[result]); bind(2, art.card); bind(3, art.cover);
+  ['screenA', 'screenB', 'card', 'cover'].forEach((n, i) => gl.uniform1i(trace.at(n), i)); gl.uniform2f(trace.at('size'), light.w, light.h);
+  for (let i = 0; i < passes; i++) {
+    const s = t + (((i * .618034) % 1) - .5) * shutter, [p, r] = empty ? [[0, -900, 0], [0, 0, 0]] : phoneAt(s), push = ease(0, 4.6, s);
+    gl.uniform3f(trace.at('eye'), 1.5 - push * 1.1, 15.6 - push * .6, 53.5 - push * 3); gl.uniform3f(trace.at('aim'), -7.6, 8.3, 0);
+    gl.uniform1i(trace.at('day'), day ? 1 : 0); gl.uniform3fv(trace.at('place'), p); gl.uniformMatrix3fv(trace.at('turn'), false, matrix(r)); gl.uniform1ui(trace.at('pass'), i + Math.round(t * 600) * 4096);
+    gl.uniform1f(trace.at('torch'), 330 * ease(1.45, 1.6, s) * (1 - ease(2.05, 2.3, s))); gl.uniform1f(trace.at('mixAB'), ease(3.75, 4.15, s)); gl.uniform1f(trace.at('lit'), 1 + .9 * ease(1.7, 1.9, s) * (1 - ease(1.95, 2.4, s))); gl.uniform3fv(trace.at('tint'), { fits: [.02, .62, .26], tight: [.95, .42, .03], over: [.95, .05, .02] }[result]); gl.uniform1f(trace.at('lampPower'), 76 - 36 * ease(3.6, 4.3, s));
+    gl.enable(gl.SCISSOR_TEST);  // in strips: one long job makes Windows reset the graphics chip
+    for (let k = 0; k < 4; k++) { gl.scissor(0, Math.floor(light.h * k / 4), light.w, Math.floor(light.h * (k + 1) / 4) - Math.floor(light.h * k / 4)); draw(); gl.flush(); }
+    gl.disable(gl.SCISSOR_TEST); if (i % 2) { gl.readBuffer(gl.COLOR_ATTACHMENT0); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.FLOAT, new Float32Array(4)); await new Promise(r => setTimeout(r)); }
+  }
+  gl.disable(gl.BLEND); clean.use(); gl.uniform1f(clean.at('passes'), passes); ['light', 'shape', 'colour'].forEach((n, i) => gl.uniform1i(clean.at(n), i)); bind(1, light.maps[1]); bind(2, light.maps[2]);
+  let from = light.maps[0]; const strong = Math.min(1, 90 / passes);
+  [1, 2, 4].forEach((gap, i) => { gl.bindFramebuffer(gl.FRAMEBUFFER, work[i % 2].frame); bind(0, from); gl.uniform1f(clean.at('gap'), gap); gl.uniform1f(clean.at('limit'), (3 + i * 5) / strong); draw(); from = work[i % 2].maps[0]; });
+  soften.use(); gl.uniform1i(soften.at('light'), 0); gl.viewport(0, 0, small[0].w, small[0].h);
+  [[from, 0, [1, 0]], [small[0].maps[0], 1, [0, 1]], [small[1].maps[0], 2, [4, 0]], [small[2].maps[0], 3, [0, 4]]].forEach(([map, to, [x, y]]) => { gl.bindFramebuffer(gl.FRAMEBUFFER, small[to].frame); bind(0, map); gl.uniform2f(soften.at('step_'), x / small[0].w, y / small[0].h); draw(); });
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, light.w, light.h); film.use(); gl.uniform1i(film.at('day'), day ? 1 : 0); bind(0, from); bind(1, small[1].maps[0]); bind(2, small[3].maps[0]);
+  ['light', 'glow1', 'glow2'].forEach((n, i) => gl.uniform1i(film.at(n), i)); gl.uniform2f(film.at('size'), light.w, light.h); draw(); gl.finish();
+  if (gl.isContextLost()) throw Error('The graphics chip was reset');
+  return canvas.toDataURL('image/png').slice(22);
+}
+</script>

@@ -5,49 +5,35 @@
 {% macro card(url, look, title, text) %}<a class="peek {{ look }}" href="{{ url_for('start_demo', to=url) }}"><span class="peek-art" aria-hidden="true">{{ caller() }}</span><b>{{ title }}</b><span>{{ text }}</span></a>{% endmacro %}
 
 {% block content %}
-<div class="front" id="book">
-    <div class="front-left" id="firstPage">
-        <h1 class="foil">Check before you pay</h1>
-        <p>FinAnalyzer reads your PhonePe receipts, works out what is safe to spend, and warns you before you pay too much.</p>
+<section class="shop" id="shop">
+    {# The scene is drawn by tools/scan_scene.html. Its numbers must match the buttons below #}
+    <div class="shop-view"><div class="shop-back" aria-hidden="true"><div class="shop-scene">
+        {# The pictures are set in main.css: morning in light mode, night in dark mode, so only one set is downloaded #}
+        <i class="pic start"></i><canvas id="rain" width="960" height="540"></canvas>
+        <i class="pic" data-look="fits"></i><i class="pic" data-look="tight"></i><i class="pic" data-look="over"></i>
+    </div></div>
+        <div class="shop-scene" id="scene"><button class="take" id="take" type="button">Scan QR</button>
+        <div class="slot docking" id="slot" aria-hidden="true"><div class="handset" id="handset">
+            <i class="live-view"><i class="pic" id="feed"></i></i>
+            <img src="{{ url_for('static', filename='img/scan-phone.webp') }}" alt="" width="369" height="685"><i class="screen-light"></i>
+        </div></div></div></div>
+    <div class="shop-text">
+        <h1>Check before <span>you pay</span></h1>
+        <p>Scan the shop’s QR. FinAnalyzer tells you if you can afford it, before any money leaves your account.</p>
         <div class="row"><a class="btn main" href="/demo">Look around the demo</a><a class="btn" href="/auth?tab=signup">Create an account</a></div>
-        <p class="small">The demo has made-up payments and needs no sign-up.</p>
     </div>
-    <div class="front-right" id="try" tabindex="-1" inert>
-        <h2>Can I buy this today?</h2>
-        <div class="buys" role="group" aria-label="Choose something to buy">
-            <button type="button" data-buy="120" aria-pressed="true">Lunch<b>₹120</b></button><button type="button" data-buy="340" aria-pressed="false">Movie<b>₹340</b></button><button type="button" data-buy="899" aria-pressed="false">Shoes<b>₹899</b></button>
+    <div class="shop-try">
+        <p id="tryHint">Try it. Say you have ₹392 to spend today:</p>
+        <div class="prices" role="group" aria-labelledby="tryHint">
+            {% for look, what, price, says in [
+                ('fits', 'Lunch', '₹120', 'It fits. You would still have ₹272 today.'),
+                ('tight', 'Movie', '₹340', 'Just fits. Only ₹52 would be left today.'),
+                ('over', 'Shoes', '₹899', 'Too much. You are ₹507 short today.'),
+            ] %}<button type="button" data-price="{{ look }}" data-says="{{ says }}" aria-pressed="false">{{ what }}<b>{{ price }}</b></button>{% endfor %}
         </div>
-        <div class="dial">
-            <svg viewBox="0 0 220 122" aria-hidden="true"><path class="dial-ticks" pathLength="100" d="M14 110a96 96 0 0 1 192 0"/><path class="dial-track" d="M30 110a80 80 0 0 1 160 0"/><path class="dial-left" id="tryDial" pathLength="100" style="--part:69.4" d="M30 110a80 80 0 0 1 160 0"/></svg>
-            <span class="dial-text"><span>Left for today</span><b id="tryLeft">₹272</b></span>
-        </div>
-        <div class="verdict" role="status"><p class="stamp" id="tryStamp">It fits</p><p id="tryNote">You still have ₹272 for today.</p></div>
-        <p class="small soft">Example with ₹392 safe to spend today.</p>
-        <button class="btn small" type="button" id="closeBook">Close the book</button>
+        <p class="verdict" id="verdict" role="status"></p>
     </div>
-    {# One sheet with two sides. Its back becomes the left page when the sheet is turned #}
-    <div class="turn">
-        <button class="turn-side front-cover" type="button" id="openBook"><i class="groove"></i><i class="frame"></i><b>Where does your money go?</b><span class="tease">See who you pay the most, and what you can still spend today.</span><i class="btn"><span class="wide-only">Click here to open</span><span class="touch-only">Tap here to open</span></i><i class="corner"></i></button>
-        <div class="turn-side turn-back" id="backPage" inert>
-            <i class="frame"></i>
-            <h2>See who you pay</h2>
-            {# Coin area shows the money and line width the number of payments, as on the real map #}
-            <svg class="pay-map" viewBox="0 0 440 262" role="group" aria-label="Example map of payments">
-                {% set coins = [('Hostel', 6500, 1, 92, 100, 58, 184), ('Supermarket', 2400, 6, 345, 72, 35, 130), ('Tiffin shop', 1440, 12, 340, 196, 27, 246), ('Metro', 600, 10, 195, 214, 18, 254), ('Recharge', 299, 1, 206, 42, 13, 20)] %}
-                {% for name, amount, times, x, y, r, label in coins %}<path d="M215 128L{{ x }} {{ y }}" stroke-width="{{ 1.5 + times * 0.4 }}"/>{% endfor %}
-                <circle class="me" cx="215" cy="128" r="25"/><text class="me" x="215" y="134">You</text>
-                {% for name, amount, times, x, y, r, label in coins %}
-                <g role="button" tabindex="0" aria-pressed="{{ 'true' if loop.first else 'false' }}" data-note="{{ name }}: ₹{{ '{:,}'.format(amount) }} in {{ times }} payment{{ '' if times == 1 else 's' }}" aria-label="{{ name }}, ₹{{ '{:,}'.format(amount) }}">
-                    <rect x="{{ x - 62 }}" y="{{ [y - r, label - 18] | min }}" width="124" height="{{ [y + r, label + 6] | max - [y - r, label - 18] | min }}"/>
-                    <circle cx="{{ x }}" cy="{{ y }}" r="{{ r }}"/><circle class="edge" cx="{{ x }}" cy="{{ y }}" r="{{ r * 0.82 }}"/><text x="{{ x }}" y="{{ label }}">{{ name }}</text>
-                </g>
-                {% endfor %}
-            </svg>
-            <p class="pay-note"><b id="payNote" role="status">Hostel: ₹6,500 in 1 payment</b><span class="soft">Bigger coins mean more money. Press one. These are examples.</span></p>
-            <div class="row"><a class="btn main" href="/demo">Look around the demo</a><a class="btn" href="/auth?tab=signup">Create an account</a></div>
-        </div>
-    </div>
-</div>
+</section>
 
 <section class="reader" id="reader">
     <div class="reader-art" aria-hidden="true">
@@ -120,56 +106,185 @@
 
 {% block scripts %}
 <script>
-// The book turns only when pressed. A page that cannot be seen cannot be reached with the keyboard either
-const wide = matchMedia('(min-width: 58rem)');
-function turnBook(open) {
-    byId('book').classList.toggle('open', open);
-    byId('book').classList.toggle('shut', !open);
-    seePages();
-    byId(open ? 'try' : 'openBook').focus({ preventScroll: true });
-    // On phones the page lands on the upper half, so bring the whole book into view
-    if (!wide.matches) byId('book').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
-}
-function seePages() {
-    const open = byId('book').classList.contains('open');
-    byId('try').inert = byId('backPage').inert = !open;
-    byId('openBook').inert = open;
-    byId('firstPage').inert = open;  // the turned sheet lies on it
-}
-byId('openBook').onclick = () => turnBook(true);
-byId('closeBook').onclick = () => turnBook(false);
+// The phone rests in its stand until somebody presses "Scan QR" on the wood. Then the mouse or a finger carries it. Its camera window shows the
+// shop, a little smaller, as a real camera does. Over the QR it scans, goes back to its stand and the answer appears. After that the three
+// prices answer at once. Only the places of two pictures change, which costs a computer almost nothing
+const shop = byId('shop'), scene = byId('scene'), slot = byId('slot'), handset = byId('handset'), feed = byId('feed'), take = byId('take');
+const still = matchMedia('(prefers-reduced-motion: reduce)').matches, mouse = matchMedia('(hover: hover) and (pointer: fine)').matches;
+const prices = [...document.querySelectorAll('[data-price]')], wait = ms => new Promise(done => setTimeout(done, ms));
+const between = (low, v, high) => Math.max(low, Math.min(high, v));
+// Places of the middle of the camera window, in % of the scene, then the phone's size and lean, and the camera's zoom
+const STAND = [84.39, 46.25, 1, 0, .75], ABOVE = [84.39, 34, 1, 0, .75], QR = [56.5, 46.9, 1.12, 0, .86];
+let chosen, place, busy = false, hurry = false, pointer = null, held = null, movedAt = 0;
 
-const coins = [...document.querySelectorAll('.pay-map g')];
-coins.forEach(coin => {
-    coin.onclick = () => {
-        coins.forEach(c => c.setAttribute('aria-pressed', c === coin));
-        byId('payNote').textContent = coin.dataset.note;
+function put(to) {
+    const [x, y, size, lean, zoom] = place = to;
+    handset.style.transform = `translate3d(${((x - STAND[0]) / .19219).toFixed(3)}%, ${((y - STAND[1]) / .63426).toFixed(3)}%, 0) rotate(${lean.toFixed(3)}deg) scale(${size.toFixed(4)})`;
+    // Near an edge the camera stops, so its window is never empty
+    feed.style.transform = `scale(${zoom.toFixed(4)}) translate3d(${-between(7.4 / zoom, x, 100 - 7.4 / zoom).toFixed(3)}%, ${-between(14 / zoom, y, 100 - 14 / zoom).toFixed(3)}%, 0)`;
+}
+const frame = () => new Promise(requestAnimationFrame);
+async function glide(to, time) {
+    const from = place, begin = performance.now();
+    for (let t = 0; t < 1;) {
+        t = between(0, (await frame() - begin) / time, 1);
+        const part = t < .5 ? 4 * t ** 3 : 1 - (2 - 2 * t) ** 3 / 2;
+        put(from.map((v, i) => v + (to[i] - v) * part));
+    }
+}
+function say(text) { byId('verdict').textContent = text; }
+function choose(button) {
+    chosen = button;
+    prices.forEach(b => b.setAttribute('aria-pressed', b === button));
+}
+function rest() {
+    busy = false;
+    take.hidden = false;
+    take.textContent = shop.dataset.answer ? 'Scan again' : 'Scan QR';
+}
+function answer() {
+    shop.dataset.answer = chosen.dataset.price;
+    say(chosen.dataset.says);
+    rest();
+}
+async function toStand() {
+    slot.classList.remove('camera-on');
+    await glide(ABOVE, 250 + 9 * Math.hypot(place[0] - ABOVE[0], place[1] - ABOVE[1]));
+    slot.classList.add('docking');
+    await glide(STAND, 420);
+}
+
+async function scan(byItself) {
+    if (busy) return;
+    if (still) return answer();
+    busy = true;
+    hurry = byItself;
+    take.hidden = true;
+    delete shop.dataset.answer;
+    say(byItself ? 'Scanning the QR...' : mouse ? 'Move the phone over the QR.' : 'Drag the phone over the QR.');
+    await glide(ABOVE, 420);
+    slot.classList.remove('docking');
+    slot.classList.add('camera-on');
+    if (!await carry()) {
+        await toStand();
+        say('Press Scan QR on the stand to try again.');
+        return rest();
+    }
+    say('Scanning the QR...');
+    await glide(QR, 120 + 16 * Math.hypot(place[0] - QR[0], place[1] - QR[1]));
+    slot.classList.add('at-qr');
+    await wait(1050);
+    slot.classList.remove('at-qr');
+    await toStand();
+    answer();
+}
+
+// Follows the mouse or finger like a thing with some weight: it speeds up and slows down softly and has a top speed, so quick moves never make it jump.
+// Ends with true when the camera is on the QR or a price is pressed, and with false when nothing has moved for 8 seconds
+async function carry() {
+    let over = 0, caught = false, lean = 0, before = movedAt = performance.now();
+    // On wide screens the words are on the left: the phone stops beside them, so both can be read
+    const textEnd = matchMedia('(min-width: 74rem)').matches ? document.querySelector('.shop-text h1 span').getBoundingClientRect().right : 0;
+    const speed = [0, 0];  // % of the scene in a second
+    while (!hurry) {
+        const now = await frame(), time = between(.001, (now - before) / 1000, .05), box = scene.getBoundingClientRect();
+        before = now;
+        if (held) movedAt = now;
+        let to = ABOVE;
+        if (pointer) {
+            const inScene = v => (v - box.left) / box.width * 100;
+            to = [between(inScene(textEnd) + (textEnd ? 11 : 7), inScene(pointer.x), inScene(document.documentElement.clientWidth) - 7), between(26, (pointer.y - box.top) / box.height * 100, 64)];
+            // The QR holds the phone only when it comes slowly, not when it flies past
+            const far = Math.hypot(to[0] - QR[0], (to[1] - QR[1]) * .56);
+            caught = far < (caught ? 6 : 4.5) && (caught || Math.hypot(...speed) < 60);
+            if (caught) to = QR;
+        }
+        const soft = held ? .05 : .12, top = held ? 900 : 170;
+        const [x, y] = [0, 1].map(i => {  // a spring that never swings past its goal
+            const gap = between(-top * soft, place[i] - to[i], top * soft), w = 2 / soft, fade = 1 / (1 + w * time + .48 * (w * time) ** 2 + .235 * (w * time) ** 3);
+            const push = (speed[i] + w * gap) * time;
+            speed[i] = (speed[i] - w * push) * fade;
+            return place[i] - gap + (gap + push) * fade;
+        });
+        const near = 1 - Math.exp(-time / .16);
+        lean += (between(-5, speed[0] * .04, 5) - lean) * near;
+        put([x, y, place[2] + ((caught ? QR[2] : 1.05) - place[2]) * near, lean, place[4] + ((caught ? QR[4] : .7) - place[4]) * near]);
+        over = caught && Math.hypot(x - QR[0], y - QR[1]) < 1.2 ? over || now : 0;
+        if (over && now - over > 120) return true;
+        if (now - movedAt > 8000) return false;
+    }
+    return true;
+}
+function follow(e) {
+    movedAt = performance.now();
+    if (held) pointer = { x: e.clientX - held.x, y: e.clientY - held.y };
+    else if (e.pointerType === 'mouse') pointer = { x: e.clientX, y: e.clientY };
+}
+addEventListener('pointermove', follow, { passive: true });
+handset.onpointerdown = e => {
+    if (e.pointerType === 'mouse') return;
+    if (!busy) { pointer = null; scan(false); }
+    else if (!slot.classList.contains('camera-on')) return;
+    const box = scene.getBoundingClientRect();  // the finger keeps the spot it took hold of
+    held = { x: e.clientX - (box.left + place[0] / 100 * box.width), y: e.clientY - (box.top + place[1] / 100 * box.height) };
+    handset.setPointerCapture(e.pointerId);
+    follow(e);
+};
+handset.onpointerup = handset.onpointercancel = () => { held = null; };
+handset.onclick = () => scan(false);
+take.onclick = e => {
+    pointer = mouse && e.detail ? { x: e.clientX, y: e.clientY } : null;
+    scan(e.detail === 0);  // 0: pressed with a keyboard, so the phone goes by itself
+};
+
+prices.forEach(button => {
+    button.onclick = () => {
+        choose(button);
+        if (shop.dataset.answer) answer();
+        else if (busy) hurry = true;
+        else scan(true);
     };
-    coin.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); coin.onclick(); } };
 });
+// The pictures of the answers are needed only after a scan, so they come after the page itself
+const more = () => shop.classList.add('more');
+if (document.readyState === 'complete') more(); else addEventListener('load', more);
+choose(prices[0]);
+put(STAND);
+handset.classList.add('here');
+say('Press Scan QR on the wooden stand.');
 
-const TODAY = 392, buys = [...document.querySelectorAll('[data-buy]')];
-buys.forEach(button => button.onclick = () => {
-    const cost = Number(button.dataset.buy), left = TODAY - cost, part = Math.max(0, left) / TODAY * 100;
-    buys.forEach(b => b.setAttribute('aria-pressed', b === button));
-    byId('tryLeft').textContent = money(Math.max(0, left));
-    byId('tryDial').style.setProperty('--part', part.toFixed(1));
-    byId('tryDial').style.opacity = part ? 1 : 0;
-    byId('try').className = `front-right ${left < 0 ? 'over' : part < 25 ? 'low' : ''}`;
-    byId('tryStamp').textContent = left < 0 ? 'Too much' : part < 25 ? 'Just fits' : 'It fits';
-    byId('tryNote').textContent = left < 0 ? `This is ${money(-left)} more than today’s amount.` : `You still have ${money(left)} for today.`;
-    byId('tryStamp').getAnimations().forEach(a => { a.cancel(); a.play(); });
-});
+// Rain in the street. The picture --shape keeps it behind the things on the counter
+if (!still) {
+    const rain = byId('rain'), pen = rain.getContext('2d'), drops = Array.from({ length: 70 }, () => ({ x: Math.random() * 1000, y: Math.random() * 540, z: .35 + Math.random() * .65 }));
+    let before = 0, seen = true;
+    if ('IntersectionObserver' in window) new IntersectionObserver(e => { seen = e[0].isIntersecting; }).observe(rain);
+    const fall = now => {
+        requestAnimationFrame(fall);
+        const time = Math.min(.06, (now - before) / 1000);
+        if (!seen || now - before < 32 || document.documentElement.dataset.theme !== 'dark') return;  // 30 times a second is enough
+        before = now;
+        pen.clearRect(0, 0, 960, 540);
+        pen.lineCap = 'round';
+        drops.forEach(d => {
+            d.y += time * 950 * d.z; d.x -= time * 70 * d.z;
+            if (d.y > 560) { d.y = -40; d.x = Math.random() * 1000; }
+            pen.strokeStyle = `rgba(214, 222, 236, ${.05 + .13 * d.z * d.z})`;
+            pen.lineWidth = .5 + d.z * .7;
+            pen.beginPath(); pen.moveTo(d.x, d.y); pen.lineTo(d.x + 2.4 * d.z, d.y - 32 * d.z); pen.stroke();
+        });
+    };
+    requestAnimationFrame(fall);
+}
 
 // The entries print when they come into view
-const reader = byId('reader'), book = reader.querySelector('.passbook');
-if ('IntersectionObserver' in window && book.getBoundingClientRect().top > innerHeight) {
+const reader = byId('reader'), printed = reader.querySelector('.passbook');
+if ('IntersectionObserver' in window && printed.getBoundingClientRect().top > innerHeight) {
     reader.classList.add('waiting');
     new IntersectionObserver((seen, watcher) => {
         if (!seen.some(s => s.isIntersecting)) return;
         reader.classList.replace('waiting', 'reading-now');
         watcher.disconnect();
-    }, { threshold: .1 }).observe(book);
+    }, { threshold: .1 }).observe(printed);
 }
 </script>
 {% endblock %}

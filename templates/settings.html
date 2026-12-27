@@ -185,7 +185,7 @@ if (byId('passwordForm')) byId('passwordForm').onsubmit = async event => {
     if (result.success) event.target.reset();
 };
 
-const choice = localStorage.getItem('theme') || 'auto';
+const choice = localStorage.getItem('theme') || 'dark';
 document.querySelectorAll('[name=theme]').forEach(input => {
     input.checked = input.value === choice;
     input.onchange = () => setTheme(input.value);

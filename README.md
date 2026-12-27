@@ -2,7 +2,10 @@
 
 Turn PhonePe payment screenshots into a clear picture of where your money goes, and hear about it when you spend too much.
 
-## Preview
+## Live demo
+
+Open the app: [finanalyzer-app.onrender.com](https://finanalyzer-app.onrender.com/). The first visit can take about a minute, because the free server sleeps.
+No account needed: [look around the demo](https://finanalyzer-app.onrender.com/demo).
 
 <img src="static/img/app-home.png" alt="Home: balance, safe to spend and savings" width="260"> <img src="static/img/app-stats.png" alt="Stats: where the money went" width="260">
 
@@ -184,7 +187,7 @@ shared/         Used by all features: database and sign-in (server), sums (ledge
 templates/      One page per feature
 static/         Theme (css), page scripts (js), icons
 tests/          python -m unittest discover -s tests
-tools/          Run by hand: measure receipt reading, make a notification key or the admin password
+tools/          Run by hand: measure receipt reading, make a notification key or the admin password, draw the first page's scene
 ```
 
 ## API Documentation

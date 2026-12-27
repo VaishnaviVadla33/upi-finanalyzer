@@ -21,7 +21,7 @@
     <script>
         // Runs before the page is drawn, so dark mode never flashes white
         function applyTheme() {
-            const choice = localStorage.getItem('theme') || 'auto';
+            const choice = localStorage.getItem('theme') || 'dark';
             const dark = choice === 'dark' || (choice === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
             document.documentElement.dataset.theme = dark ? 'dark' : 'light';
         }
