@@ -188,7 +188,7 @@ shared/         Used by all features: database and sign-in (server), sums (ledge
 templates/      One page per feature
 static/         Theme (css), page scripts (js), icons
 tests/          python -m unittest discover -s tests
-tools/          Run by hand: measure receipt reading, make a test receipt, a notification key or the admin password
+tools/          Run by hand: measure receipt reading, make a notification key or the admin password
 docs/           A guide for each feature
 ```
 
@@ -265,7 +265,7 @@ docs/           A guide for each feature
 | Cloud AI | Google Gemini (set `GEMINI_API_KEY`, optional `GEMINI_MODEL`) | Yes, only if you tick the box |
 
 Google's terms say not to submit personal information with an unpaid Gemini key. Use a key with billing
-enabled for real receipts. To test safely, create a made-up one: `python tools/make_sample_receipt.py`.
+enabled for real receipts. To test safely, use the made-up one: `static/img/sample-receipt.png`.
 
 ## OCR Processing Details
 

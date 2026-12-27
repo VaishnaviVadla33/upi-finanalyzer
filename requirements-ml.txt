@@ -1,3 +1,4 @@
+# For your own computer only: adds the neural network receipt reader. The online server uses requirements.txt
 -r requirements.txt
 rapidocr-onnxruntime==1.4.4
 # Newer versions crash on Windows when pandas 2.0.3 is imported first

@@ -17,6 +17,7 @@ __pycache__/
 .coverage
 htmlcov/
 .vscode/
+.github/
 .idea/
 *.log
 .DS_Store
