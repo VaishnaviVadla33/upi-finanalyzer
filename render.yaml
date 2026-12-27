@@ -1,11 +1,11 @@
 # The secret values are typed on Render, never here.
 services:
   - type: web
-    name: upi-finanalyzer
+    name: finanalyzer-app
     runtime: docker
     plan: free
     region: oregon  # cannot be changed after the service is made
-    branch: deployment
+    branch: main
     healthCheckPath: /
     envVars:
       - key: SECRET_KEY

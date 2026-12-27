@@ -112,7 +112,7 @@ def add_new(alerts, saved, now=None):
 
 # The address comes from the browser, so only ever send to real push services
 SERVICES = re.compile(r"(fcm\.googleapis\.com|[a-z0-9.-]+\.(push\.services\.mozilla\.com|notify\.windows\.com|push\.apple\.com))")
-CONTACT = "https://upi-finanalyzer.onrender.com"
+CONTACT = "https://finanalyzer-app.onrender.com"  # only a plain address works, no path after it
 
 
 def encode(data):

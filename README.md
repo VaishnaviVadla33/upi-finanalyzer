@@ -2,9 +2,7 @@
 
 Turn PhonePe payment screenshots into a clear picture of where your money goes, and hear about it when you spend too much.
 
-## Live Demo
-
-Visit the live application: [https://upi-finanalyzer.onrender.com/](https://upi-finanalyzer.onrender.com/)
+## Preview
 
 <img src="static/img/app-home.png" alt="Home: balance, safe to spend and savings" width="260"> <img src="static/img/app-stats.png" alt="Stats: where the money went" width="260">
 
@@ -172,7 +170,7 @@ The application will be available at `http://localhost:5000`
 
 ## Deployment
 
-Render builds the `Dockerfile` (Python 3.11 with Tesseract, served by gunicorn) from the `deployment` branch. Docker is not needed on
+Render builds the `Dockerfile` (Python 3.11 with Tesseract, served by gunicorn) from the `main` branch. Docker is not needed on
 your own computer.
 
 ## Project Structure
