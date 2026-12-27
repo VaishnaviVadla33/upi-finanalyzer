@@ -260,8 +260,10 @@ function downloadEntries(filename, entries) {
 function setTheme(choice) {
     localStorage.setItem('theme', choice);
     applyTheme();
+    document.querySelectorAll('[name=theme]').forEach(input => { input.checked = input.value === choice; });  // the choice in Settings
 }
 document.addEventListener('click', event => {
+    if (event.target.closest('[data-theme-switch]')) setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
     if (event.target.closest('[data-guide]')) openDialog('What you can do here', new Markup(byId('guideContent').innerHTML), true);
     const eye = event.target.closest('[data-eye]');
     if (eye) {

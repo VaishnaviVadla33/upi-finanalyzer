@@ -405,6 +405,18 @@ dialog::backdrop { background: rgb(13 19 48 / .6); }
 .jump a:hover { border-color: var(--action); }
 .page section[id] { scroll-margin-top: 1rem; }
 
+/* ── Light or dark ──────────────────────────────────────────────────────── */
+.theme-switch { flex: none; border: 0; background: none; padding: .35rem 0; }
+.theme-switch i { position: relative; display: flex; justify-content: space-between; align-items: center; width: 3.5rem; height: 1.9rem; padding: 0 .4rem; border-radius: 1rem; background: var(--cover-deep); border: 1.5px solid var(--cover-soft); color: var(--cover-ink); }
+.theme-switch i::before { content: ""; position: absolute; left: .12rem; width: 1.45rem; height: 1.45rem; border-radius: 50%; background: var(--foil); transition: transform .2s; }
+:root[data-theme="dark"] .theme-switch i::before { transform: translateX(1.62rem); }
+.theme-switch .icon { position: relative; width: 1rem; height: 1rem; }
+:root:not([data-theme="dark"]) .theme-switch .icon:first-child, :root[data-theme="dark"] .theme-switch .icon:last-child { color: #17214f; }
+.cover .theme-switch { position: absolute; top: 1.05rem; right: 1.1rem; }
+.phone-top .theme-switch { width: auto; padding: 0 .3rem; }
+.phone-top .theme-switch .icon { width: 1rem; height: 1rem; }
+.public-top .row { flex-wrap: nowrap; gap: .8rem; }
+
 /* ── Home ───────────────────────────────────────────────────────────────── */
 .home { display: grid; gap: var(--gap); }
 .home > * { min-width: 0; }

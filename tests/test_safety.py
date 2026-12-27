@@ -1,5 +1,8 @@
 """Sign-in safety, group loading and error handling. No real database is used."""
+import json
 import os
+import re
+import shutil
 import subprocess
 import sys
 import unittest
@@ -101,6 +104,28 @@ class GroupTests(Base):
         self.client.put(f"/api/group/{group['id']}/share-entries", json={"on": True})
         reply = self.client.get(f"/api/group-analytics/{group['id']}").get_json()["transactions"][0]
         self.assertEqual((reply["date"], reply["submitted_by"], "utr" in reply), ("2026-01-01", ME, False))
+
+
+class PageScriptTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("node"), "needs Node.js")
+    def test_the_scripts_in_every_page_can_be_read(self):
+        """One wrong word stops a whole script, and no other test runs the scripts."""
+        visitor, demo = server.app.test_client(), server.app.test_client()
+        demo.get("/demo")
+        pages = [(visitor, "/"), (visitor, "/auth"), (visitor, "/admin")] + [(demo, path) for path in (
+            "/dashboard", "/analytics", "/worth", "/map", "/plan", "/pay", "/history", "/upload", "/group", "/settings")]
+        scripts = {}
+        for client, path in pages:
+            reply = client.get(path)
+            self.assertEqual(reply.status_code, 200, path)
+            found = re.findall(r"<script>(.*?)</script>", reply.get_data(as_text=True), re.S)
+            self.assertTrue(found, path)
+            scripts.update({f"{path} script {i}": code for i, code in enumerate(found, 1)})
+        check = """const vm = require('vm'), bad = [], all = JSON.parse(require('fs').readFileSync(0, 'utf8'));
+            for (const [name, code] of Object.entries(all)) try { new vm.Script(code); } catch (e) { bad.push(name + ': ' + e.message); }
+            console.log(JSON.stringify(bad));"""
+        out = subprocess.run(["node", "-e", check], input=json.dumps(scripts), capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(json.loads(out.stdout), [])
 
 
 if __name__ == "__main__":

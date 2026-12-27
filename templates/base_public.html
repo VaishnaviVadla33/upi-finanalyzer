@@ -10,7 +10,7 @@
     <div class="public">
         <header class="public-top">
             <a class="brand" href="/"><b>FinAnalyzer</b><span>Spending tracker for PhonePe</span></a>
-            {% block top %}<a class="btn" href="/demo">Look around the demo</a>{% endblock %}
+            <div class="row">{{ ui.theme_switch() }}{% block top %}<a class="btn" href="/demo">Look around the demo</a>{% endblock %}</div>
         </header>
         <main>{% block content %}{% endblock %}</main>
     </div>

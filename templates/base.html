@@ -20,12 +20,13 @@
 <a class="skip" href="#content">Skip to the page</a>
 <div class="phone-top">
     <a class="brand" href="/dashboard"><b>FinAnalyzer</b></a>
-    <div class="row"><button type="button" data-alerts aria-label="Notifications">{{ ui.icon('bell') }}<i class="count" hidden></i></button>
+    <div class="row">{{ ui.theme_switch() }}<button type="button" data-alerts aria-label="Notifications">{{ ui.icon('bell') }}<i class="count" hidden></i></button>
         <button type="button" data-account aria-label="Settings and account">{{ ui.icon('person') }}</button></div>
 </div>
 <div class="book">
     <aside class="cover">
         <a class="brand" href="/dashboard"><b>FinAnalyzer</b><span>Spending tracker for PhonePe</span></a>
+        {{ ui.theme_switch() }}
         <nav class="tabs" aria-label="Main">
             {% for key, url, icon, name, hint, pages in places %}
             <a href="{{ url }}" {% if active_page in pages %}aria-current="page"{% endif %}>{{ ui.icon(icon) }}<b>{{ name }}</b><small>{{ hint }}</small></a>
@@ -36,7 +37,6 @@
             <a href="/settings" {% if active_page == 'settings' %}aria-current="page"{% endif %}>{{ ui.icon('settings') }} Settings</a>
             <button type="button" data-install hidden>{{ ui.icon('download') }} Install app</button>
             <button type="button" data-guide>{{ ui.icon('guide') }} What can I do here?</button>
-            <button type="button" onclick="setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark')">{{ ui.icon('moon') }} Light or dark</button>
             <a href="/logout">{{ ui.icon('leave') }} {{ 'Leave demo' if demo else 'Sign out' }}</a>
             <div class="who">{{ user_name or user_email }}</div>
         </div>
@@ -60,7 +60,6 @@
     <a href="/settings">{{ ui.icon('settings') }}<b>Settings</b><span>Goal, limits, notifications, password</span></a>
     <a href="#" data-install hidden>{{ ui.icon('download') }}<b>Install app</b><span>Full screen, from your home screen</span></a>
     <a href="#" data-do="guide">{{ ui.icon('guide') }}<b>What can I do here?</b><span>Every feature, in one list</span></a>
-    <a href="#" data-do="theme">{{ ui.icon('moon') }}<b>Light or dark</b><span>Change the colours</span></a>
     <a href="/logout">{{ ui.icon('leave') }}<b>{{ 'Leave demo' if demo else 'Sign out' }}</b><span>{{ user_name or user_email }}</span></a>
 </div></template>
 <script>const CATEGORIES = {{ categories|tojson }}, ME = {{ user_email|tojson }}, IS_DEMO = {{ demo|tojson }};</script>
@@ -71,8 +70,7 @@ document.querySelector('[data-account]').onclick = () => {
         const action = event.target.closest('[data-do]')?.dataset.do;
         if (!action) return;
         event.preventDefault();
-        if (action === 'theme') setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
-        else openDialog('What you can do here', new Markup(byId('guideContent').innerHTML), true);
+        openDialog('What you can do here', new Markup(byId('guideContent').innerHTML), true);
     });
     showInstall();
 };
