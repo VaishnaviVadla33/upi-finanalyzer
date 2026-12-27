@@ -206,7 +206,7 @@ class RouteTests(unittest.TestCase):
 
     def test_held_back_only_while_the_test_is_on(self):
         personal = lambda result: any(m["personal"] for m in result["messages"])
-        with mock.patch.object(worth_it, "regret_warning", return_value="You regretted 6 of 7."):
+        with mock.patch.object(scan_and_pay, "regret_warning", return_value="You regretted 6 of 7."):
             with mock.patch.object(worth_it.random, "random", return_value=0.9):  # held back
                 self.assertFalse(personal(self.check()))
             self.assertFalse(personal(self.check(amount=130)))  # checking again changes nothing
@@ -215,7 +215,7 @@ class RouteTests(unittest.TestCase):
         self.assertFalse(self.client.put("/api/worth/test", json={"on": "yes"}).get_json()["success"])
 
     def test_a_broken_answer_list_does_not_stop_the_budget_check(self):
-        with mock.patch.object(worth_it, "regret_warning", side_effect=ValueError):
+        with mock.patch.object(scan_and_pay, "regret_warning", side_effect=ValueError):
             self.assertTrue(self.check()["success"])
 
     def test_a_scan_still_needs_a_upi_id(self):

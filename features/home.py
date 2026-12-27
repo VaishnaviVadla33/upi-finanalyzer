@@ -13,6 +13,16 @@ from shared.server import app, db, is_demo, load_settings, load_transactions, lo
 from shared import ledger
 
 
+def days_of_month(transactions, now):
+    """What went out on each day of this month, for the calendar. "since" is the first entry: days before it are unknown."""
+    today, days = now.strftime('%Y-%m-%d'), {}
+    for t in transactions:
+        if t['payment_type'] == 'debit' and today[:7] == t['date'][:7] and t['date'] <= today:
+            day = days.setdefault(t['date'], {'out': 0.0, 'count': 0})
+            day['out'], day['count'] = round(day['out'] + t['amount'], 2), day['count'] + 1
+    return {'today': today, 'since': min((t['date'] for t in transactions if t['date']), default=None), 'out': days}
+
+
 @app.route('/')
 def index():
     return render_template('landing.html')
@@ -40,6 +50,7 @@ def dashboard_data():
         transactions = load_transactions(session['user_email'])
         settings = load_settings(session['user_email'])
         data = ledger.summarise(transactions, real=ledger.real_balance(settings), moves=ledger.savings_moves(settings))
+        data['days'] = days_of_month(transactions, datetime.now(ledger.IST))
         data['savings'] = savings_summary(settings)
         data['unspent'] = not_spent_summary(transactions, settings)
         data['plan'] = make_plan(transactions, settings)

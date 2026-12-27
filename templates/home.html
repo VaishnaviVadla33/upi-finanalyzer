@@ -2,16 +2,17 @@
 {% block title %}Home - FinAnalyzer{% endblock %}
 
 {% block content %}
-<h1 class="visually-hidden">{{ (user_name or 'Your').split(' ')[0] }}{{ "'s money" if user_name else ' money' }}</h1>
-
 <div class="home">
-    <section class="hero" aria-labelledby="balanceLabel">
-        <div class="hero-top"><p id="balanceLabel">{{ ('Hi ' ~ user_name.split(' ')[0]) if user_name else 'Your money' }}</p>
-            <button class="btn small" type="button" id="setBalance" hidden></button></div>
-        <p class="balance" id="balance">…</p>
-        <div id="balanceNote"></div>
-        <dl class="hero-facts" id="todayFacts" hidden></dl>
-        <div class="hero-actions"><a class="btn main" href="/pay">{{ ui.icon('scan') }} Scan and pay</a><a class="btn" href="/upload">{{ ui.icon('add') }} Add receipt</a></div>
+    <section class="open-book" aria-label="Your account">
+        <div class="hero open-cover">
+            <h1 id="greeting">Hello{{ (', ' ~ user_name.split(' ')[0]) if user_name else '' }}</h1>
+            <div class="hero-top"><p id="balanceLabel">Your money</p>
+                <button class="btn small" type="button" id="setBalance" hidden></button></div>
+            <p class="balance foil" id="balance">…</p>
+            <div id="balanceNote"></div>
+            <div class="hero-actions"><a class="btn main" href="/pay">{{ ui.icon('scan') }} Scan and pay</a><a class="btn" href="/upload">{{ ui.icon('add') }} Add receipt</a></div>
+        </div>
+        <div class="open-page" id="today" hidden></div>
     </section>
 
     <section class="sheet" id="start" hidden>
@@ -23,9 +24,9 @@
         </ol>
     </section>
 
-    <nav class="shortcuts" aria-label="Shortcuts">
-        <a href="/group?add">{{ ui.icon('people') }}Split a bill</a><a href="/plan">{{ ui.icon('plan') }}Bills</a>
-        <a href="/map">{{ ui.icon('map') }}People</a><a href="/analytics">{{ ui.icon('chart') }}Charts</a>
+    <nav class="tickets" aria-label="Shortcuts">
+        <a href="/group?add">{{ ui.icon('people') }}<b>Split a bill</b></a><a href="/plan">{{ ui.icon('plan') }}<b>Bills</b></a>
+        <a href="/map">{{ ui.icon('map') }}<b>People</b></a><a href="/analytics">{{ ui.icon('chart') }}<b>Charts</b></a>
     </nav>
 
     <div class="home-cols">
@@ -33,14 +34,15 @@
             <section class="sheet" aria-labelledby="glanceTitle"><h2 id="glanceTitle">At a glance</h2><ul class="glance">
                 <li id="bill"></li><li id="alerts"></li><li id="groupRow"></li><li id="unspent" hidden></li></ul></section>
             <section class="sheet" id="worth" hidden><div class="sheet-head"><h2>Was it worth it?</h2><a class="btn small" href="/worth">What it learned</a></div><div id="worthAsk"></div></section>
-            <section class="sheet"><div class="sheet-head"><h2 id="monthTitle">This month</h2><a class="btn small" href="/analytics">See charts</a></div><div id="month"></div></section>
+            <section class="sheet passbook torn" id="latest" hidden>
+                <div class="passbook-top"><h2>Latest payments</h2><a class="btn small" href="/history">See all</a></div>
+                <table class="ledger printing" id="ledger"></table>
+            </section>
         </div>
         <div class="stack">
+            <section class="sheet month-page"><div class="sheet-head"><h2 id="monthTitle">This month</h2><a class="btn small" href="/analytics">See charts</a></div>
+                <div id="month"></div><div id="calendar"></div></section>
             <section class="sheet" id="savings"><div class="sheet-head"><h2>Savings</h2><a class="btn small" href="/settings#goal">Change goal</a></div><div class="savings" id="goal"></div></section>
-            <section class="sheet passbook" id="latest" hidden>
-                <div class="passbook-top"><h2>Latest payments</h2><a class="btn small" href="/history">See all</a></div>
-                <table class="ledger" id="ledger"></table>
-            </section>
             <section class="sheet install" id="installCard" hidden aria-labelledby="installTitle">
                 <img src="{{ url_for('static', filename='img/icon-192.png') }}" alt="" width="52" height="52">
                 <div><h2 id="installTitle">Keep FinAnalyzer on your phone</h2><p class="soft small">It opens full screen from your home screen, like any other app.</p></div>
@@ -53,6 +55,9 @@
 
 {% block scripts %}
 <script>
+const hour = new Date().getHours();
+byId('greeting').textContent = byId('greeting').textContent.replace('Hello', hour < 4 ? 'Hello' : hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening');
+
 (async () => {
     const result = await api('/api/dashboard-data');
     if (!result.success) {
@@ -65,10 +70,11 @@
 
     byId('start').hidden = data.transaction_count > 0;
     byId('latest').hidden = !data.transaction_count;
-    if (data.transaction_count) fill('ledger', html`<tbody>${data.recent_transactions.slice(0, 3).map(t => ledgerRow(t))}</tbody>`);
+    if (data.transaction_count) fill('ledger', html`<tbody>${data.recent_transactions.slice(0, 4).map((t, i) => ledgerRow(t, '', i))}</tbody>`);
     drawBalance(data, now);
     drawToday(data);
     drawMonth(data, now, before);
+    drawCalendar(data);
     drawSavings(data, thisMonth);
     drawUnspent(data.unspent, thisMonth);
     byId('worth').hidden = !data.worth.length;
@@ -133,16 +139,24 @@ function drawBalance(data, now) {
             ${!short && Math.abs(real.missing) >= 1 ? html`<p>${money(Math.abs(real.missing))} ${real.missing > 0 ? 'left' : 'came into'} your account before then without an entry. You can add those receipts, or leave it: the balance stays right.</p>` : ''}</details>`);
 }
 
+// ── Today: a dial that empties as today's share is used ──
 function drawToday(data) {
-    const { safe } = data.plan, real = data.account, usual = safe.source === 'usual';
-    const fact = (label, value, note, url) => html`<a href="${url}"><dt>${label}</dt><dd>${value}</dd><small>${note}</small></a>`;
-    byId('todayFacts').hidden = !data.transaction_count;
-    const all = real && safe.left > real.now;
-    fill('todayFacts', html`${!safe.ready ? fact('Safe to spend today', '₹-', 'Set an amount for the month', '/plan')
-            : safe.short ? fact(usual ? 'Left for today' : 'Safe to spend today', '₹0', `${money(safe.short)} over ${usual ? 'your usual month' : 'this month’s plan'}`, '/plan')
-            : all ? fact('Safe to spend today', money(Math.max(0, real.now)), 'all that is in your account', '/plan')
-            : fact(usual ? 'Left for today' : 'Safe to spend today', money(Math.max(0, safe.left)), safe.left < 0 ? `${money(-safe.left)} over today’s ${money(safe.share)}` : usual ? 'to match your usual month' : 'after bills and savings', '/plan')}
-        ${fact('In savings', money(data.savings.total), data.savings.month > 0 ? `${money(data.savings.month)} added this month` : 'nothing added this month', '#savings')}`);
+    const { safe } = data.plan, real = data.account, usual = safe.source === 'usual', saved = data.savings;
+    byId('today').hidden = !data.transaction_count;
+    const all = real && safe.left > real.now;  // the account holds less than today's share
+    const left = !safe.ready || safe.short ? 0 : Math.max(0, all ? real.now : safe.left);
+    const note = !safe.ready ? 'Set an amount for the month'
+        : safe.short ? `${money(safe.short)} over ${usual ? 'your usual month' : 'this month’s plan'}`
+        : all ? 'all that is in your account'
+        : safe.left < 0 ? `${money(-safe.left)} over today’s ${money(safe.share)}` : usual ? 'to match your usual month' : 'after bills and savings';
+    const part = safe.share ? Math.min(100, left / safe.share * 100) : 0;
+    fill('today', html`<a class="dial ${part < 25 && safe.ready ? 'low' : ''}" href="/plan">
+            <svg viewBox="0 0 220 122" aria-hidden="true"><path class="dial-ticks" pathLength="100" d="M14 110a96 96 0 0 1 192 0"/>
+                <path class="dial-track" d="M30 110a80 80 0 0 1 160 0"/>${part ? html`<path class="dial-left" pathLength="100" style="--part:${part.toFixed(1)}" d="M30 110a80 80 0 0 1 160 0"/>` : ''}</svg>
+            <span class="dial-text"><span>${usual ? 'Left for today' : 'Safe to spend today'}</span><b>${safe.ready ? money(left) : '₹-'}</b></span>
+            <small>${note}</small></a>
+        <div class="page-lines">${safe.ready && safe.share ? html`<a href="/plan"><span>Used today</span><b>${money(safe.spent_today)} <small>of ${money(safe.share)}</small></b></a>` : ''}
+            <a href="#savings"><span>In savings</span><b>${money(saved.total)}${saved.month > 0 ? html` <small>+${money(saved.month)} this month</small>` : ''}</b></a></div>`);
 }
 
 // ── This month ──
@@ -155,6 +169,35 @@ function drawMonth(data, now, before) {
             ${moved ? html`<div><dt>${moved > 0 ? 'Moved to savings' : 'Taken out of savings'}</dt><dd>${money(Math.abs(moved))}</dd></div>` : ''}
             ${now.in && (!real || left <= real.now) ? html`<div><dt>${left < 0 ? 'More out than in' : `Left from ${monthName(now.month)}`}</dt><dd class="${left < 0 ? 'out' : ''}">${money(Math.abs(left))}</dd></div>` : ''}
             <div><dt class="soft">Money out, all of ${monthName(before.month)}</dt><dd class="soft">${money(before.out)}</dd></div></dl>`);
+}
+
+// ── Every day of the month. A stronger colour means more went out ──
+const shortMoney = value => value >= 1e5 ? `₹${+(value / 1e5).toFixed(1)}L` : value >= 1000 ? `₹${+(value / 1000).toFixed(1)}k` : `₹${Math.round(value)}`;
+let everyEntry;
+
+function drawCalendar(data) {
+    const { today, since, out } = data.days, [year, month] = today.split('-').map(Number), most = Math.max(1, ...Object.values(out).map(d => d.out));
+    const blanks = (new Date(year, month - 1, 1).getDay() + 6) % 7;
+    if (!since) return;
+    let quiet = 0, coming = 0;
+    const cells = Array.from({ length: new Date(year, month, 0).getDate() }, (_, i) => {
+        const date = `${today.slice(0, 8)}${String(i + 1).padStart(2, '0')}`, spent = out[date], now = date === today ? 'now' : '';
+        if (spent) return html`<button type="button" class="day spent ${now}" data-day="${date}" style="--v:${Math.sqrt(spent.out / most).toFixed(2)}" aria-label="${dayName(date)}: ${money(spent.out)} out, ${plural(spent.count, 'payment')}"><b>${i + 1}</b><small>${shortMoney(spent.out)}</small></button>`;
+        const bills = date >= today ? data.plan.bills.filter(b => b.due === date) : [];
+        if (bills.length) { coming++; return html`<a class="day due ${now}" href="/plan" aria-label="${dayName(date)}: ${bills.map(b => b.name).join(', ')} due"><b>${i + 1}</b><small>Bill</small></a>`; }
+        if (date < today && date >= since) { quiet++; return html`<span class="day quiet"><b>${i + 1}</b>${icon('tick')}<span class="visually-hidden">no payments</span></span>`; }
+        return html`<span class="day ${now}"><b>${i + 1}</b></span>`;
+    });
+    fill('calendar', html`<div class="days"><i>M</i><i>T</i><i>W</i><i>T</i><i>F</i><i>S</i><i>S</i>${blanks ? html`<span style="grid-column:span ${blanks}"></span>` : ''}${cells}</div>
+        <p class="days-key small soft"><span><i class="shade"></i>Stronger colour: more money out</span>${quiet ? html`<span>${icon('tick')}${plural(quiet, 'day')} without a payment</span>` : ''}${coming ? html`<span><i class="shade due"></i>Bill due</span>` : ''}</p>`);
+    byId('calendar').onclick = async event => {
+        const day = event.target.closest('[data-day]')?.dataset.day;
+        if (!day) return;
+        everyEntry ||= api('/api/transactions');
+        const result = await everyEntry;
+        if (!result.success) { everyEntry = null; return toast(result.message, true); }
+        openDialog(dayName(day), html`<p class="split-total">${money(out[day].out)} <small class="soft">out</small></p><table class="ledger day-list"><tbody>${result.transactions.filter(t => t.date === day).map(t => ledgerRow(t))}</tbody></table>`);
+    };
 }
 
 // ── Payments they were warned about and did not make ──
@@ -173,14 +216,22 @@ function drawUnspent(kept, thisMonth) {
 }
 
 // ── Savings ──
+// The jar fills up towards this month's goal
+const jar = (full, label) => html`<svg class="jar" viewBox="0 0 100 124" role="img" aria-label="${label ? `${label} of this month’s goal` : 'No goal yet'}">
+    <clipPath id="jarShape"><path d="M22 26h56q14 8 14 24v52q0 16-16 16H24q-16 0-16-16V50q0-16 14-24z"/></clipPath>
+    <g clip-path="url(#jarShape)"><rect class="jar-glass" width="100" height="124"/>
+        ${full ? html`<g class="jar-money" style="--rise:${(92 * (1 - full / 100)).toFixed(1)}px"><path d="M-100 28q12.500-6 25 0t25 0 25 0 25 0 25 0 25 0 25 0 25 0V130H-100z"/></g>` : ''}</g>
+    <path class="jar-line" d="M22 26h56q14 8 14 24v52q0 16-16 16H24q-16 0-16-16V50q0-16 14-24zM18 50v34"/><rect class="jar-lid" x="17" y="8" width="66" height="17" rx="4"/>
+    <text x="50" y="84">${label || '₹'}</text></svg>`;
+
 function drawSavings(data, thisMonth) {
     const goal = data.savings_progress, saved = data.savings, real = data.account;
-    fill('goal', html`${goal ? html`<div><p><b class="num">${money(Math.max(0, goal.current))}</b> saved of ${money(goal.target)} in ${thisMonth}</p>
-            <div class="meter"><i style="width:${Math.max(0, Math.min(100, goal.percentage))}%"></i></div>
+    const full = goal ? Math.max(0, Math.min(100, goal.percentage)) : 0;
+    fill('goal', html`<div class="jar-row">${jar(full, goal ? `${Math.round(full)}%` : '')}<div>${goal ? html`<p><b class="num">${money(Math.max(0, goal.current))}</b> saved of ${money(goal.target)} in ${thisMonth}</p>
             <p class="soft small">${goal.status === 'achieved' ? 'You reached this month’s goal.' : `${money(goal.remaining)} to go.`}${goal.can_save ? ` You can still save ${money(goal.can_save)} this month.` : ''}</p>
-            ${goal.current < 0 ? html`<p class="soft small">You took out ${money(-goal.current)} more than you moved in this month.</p>` : ''}</div>`
+            ${goal.current < 0 ? html`<p class="soft small">You took out ${money(-goal.current)} more than you moved in this month.</p>` : ''}`
         : html`<p class="soft">Choose an amount to keep each month with Change goal.</p>`}
-        ${saved.moves.length ? html`<p><b class="num in">${money(saved.total)}</b> in savings now${saved.taken ? html`, <span class="soft">${money(saved.taken)} taken out so far</span>` : ''}</p>` : ''}
+        ${saved.moves.length ? html`<p><b class="num in">${money(saved.total)}</b> in savings now${saved.taken ? html`, <span class="soft">${money(saved.taken)} taken out so far</span>` : ''}</p>` : ''}</div></div>
         <div class="pay-buttons"><button class="btn main" type="button" id="moveIn">Move to savings</button>
             ${saved.total > 0 ? html`<button class="btn" type="button" id="takeOut">Take out</button>` : ''}</div>
         <div class="row">${saved.moves.length ? html`<button class="btn small" type="button" id="everyMonth">See every month</button>` : ''}

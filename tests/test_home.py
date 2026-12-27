@@ -8,6 +8,7 @@ os.environ["FIREBASE_KEY_PATH"] = "does-not-exist.json"
 os.environ["FIREBASE_CREDENTIALS_JSON"] = ""
 
 import app  # noqa: E402, F401  (loads every feature)
+from features import home  # noqa: E402
 from shared import ledger, server  # noqa: E402
 from tests.test_scan_and_pay import NOW, look, paid
 
@@ -149,6 +150,17 @@ class RouteTests(unittest.TestCase):
     def test_bad_amounts(self):
         for amount in ("-5", "abc", "1e12", "nan"):
             self.assertFalse(self.put(amount)["success"], amount)
+
+
+class DaysTests(unittest.TestCase):
+    def test_only_money_out_this_month_up_to_today(self):
+        rows = [paid("Tea", 20, "2026-03-05"), paid("Lunch", 80.5, "2026-03-05"), paid("Rent", 900, "2026-02-28"),
+                paid("Friend", 500, "2026-03-06", kind="credit"), paid("Typed ahead", 70, "2026-03-25")]
+        days = home.days_of_month(rows, NOW)
+        self.assertEqual(days, {"today": "2026-03-18", "since": "2026-02-28", "out": {"2026-03-05": {"out": 100.5, "count": 2}}})
+
+    def test_nothing_added_yet(self):
+        self.assertEqual(home.days_of_month([], NOW), {"today": "2026-03-18", "since": None, "out": {}})
 
 
 if __name__ == "__main__":
