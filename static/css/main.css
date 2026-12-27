@@ -714,18 +714,49 @@ dialog hr { border: 0; border-top: 1px solid var(--rule); margin: 1.25rem 0; }
 .front-right.low .stamp { color: var(--out-text); }
 .front-right.over .stamp { color: var(--bad-text); }
 @keyframes thump { from { transform: rotate(4deg) scale(2.2); opacity: 0; } }
-/* The cover swings open once. Without motion it is never seen */
-.front-cover { position: absolute; z-index: 4; inset: 50% 0 0; visibility: hidden; pointer-events: none; overflow: hidden; display: grid; place-content: center; text-align: center; background: var(--cover-deep); color: var(--cover-soft); border-radius: 0 0 1.3rem 1.3rem; transform-origin: top; backface-visibility: hidden; animation: open-up 1.5s .35s cubic-bezier(.6, 0, .3, 1) backwards; }
-.front-cover b { font-size: 3rem; font-weight: 800; font-stretch: 78%; color: var(--foil); line-height: 1.1; }
-@keyframes open-up { from { visibility: visible; transform: rotateX(0); } to { visibility: visible; transform: rotateX(170deg); } }
-@keyframes open-left { from { visibility: visible; transform: rotateY(0); } to { visibility: visible; transform: rotateY(-170deg); } }
+/* The sheet has two sides and turns like a page. --turn is how long it takes */
+.front { --turn: 1.7s; --ease: cubic-bezier(.45, .05, .35, 1); }
+.front-right { outline: 0; }
+.turn { position: relative; z-index: 4; transform-style: preserve-3d; transition: transform var(--turn) var(--ease); pointer-events: none; }
+.turn-side { position: absolute; inset: 0; overflow: hidden; -webkit-backface-visibility: hidden; backface-visibility: hidden; pointer-events: auto; }
+.turn-side::after { content: ""; position: absolute; inset: 0; background: #0a1029; opacity: 0; pointer-events: none; }
+.front.open .turn-side::after { animation: shade-open var(--turn) linear; }
+.front.shut .turn-side::after { animation: shade-shut var(--turn) linear; }
+@keyframes shade-open { 50% { opacity: .24; } }
+@keyframes shade-shut { 50% { opacity: .24; } }
+.front-cover { width: 100%; border: 0; isolation: isolate; display: grid; place-content: center; justify-items: center; gap: .5rem; text-align: center; padding: 1.5rem; background: var(--cover-deep); color: var(--cover-soft); }
+.front-cover b { font-size: clamp(2rem, 8vw, 2.7rem); font-weight: 800; font-stretch: 78%; color: var(--foil); line-height: 1.05; }
+.front-cover .btn { font-style: normal; margin-top: 1rem; min-height: 3.2rem; background: var(--foil); border-color: var(--foil); color: #17214f; }
+.front-cover:hover .btn { background: #ffd564; }
+.front-cover:focus-visible { outline: 3px solid var(--foil); outline-offset: -8px; }
+.turn-back { display: none; }
+/* Phones: the lower page turns over in its place */
+@media (max-width: 57.99rem) {
+  .front-right, .turn { grid-area: 2 / 1; }
+  .front-cover, .front-right { border-radius: 0 0 1.3rem 1.3rem; }
+  .front-right { -webkit-backface-visibility: hidden; backface-visibility: hidden; transform: rotateY(180deg); transition: transform var(--turn) var(--ease); }
+  .front.open .front-right { transform: none; }
+  .front.open .turn { transform: rotateY(-180deg); }
+  .front::after { opacity: 1; }
+}
 @media (min-width: 58rem) {
-  .front { grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr); min-height: 38rem; }
-  .front-left { border-radius: 1.3rem 0 0 1.3rem; padding: 3rem 3.5rem; gap: 1.5rem; }
+  .front { grid-template-columns: repeat(2, minmax(0, 1fr)); min-height: 38rem; }
+  .front-left { border-radius: 1.3rem 0 0 1.3rem; padding: 3rem 3.2rem; gap: 1.5rem; }
   .front-left p { font-size: 1.25rem; }
-  .front-right { border-radius: 0 1.3rem 1.3rem 0; padding: 2.5rem 3rem; }
+  .front-right { grid-area: 1 / 2; border-radius: 0 1.3rem 1.3rem 0; padding: 2rem 3rem; }
   .front-right::before { inset: 0 auto 0 0; width: 2rem; height: auto; border-top: 0; border-left: 2px dashed var(--foil); background: linear-gradient(90deg, rgb(13 19 48 / .28), transparent); }
-  .front-cover { inset: 0 0 0 52.83%; border-radius: 0 1.3rem 1.3rem 0; transform-origin: left; animation-name: open-left; }
+  .turn { grid-area: 1 / 2; transform-origin: left; }
+  .front.open .turn { transform: rotateY(-180deg); }
+  .front:not(.open) .turn:hover { transform: rotateY(-9deg); transition-duration: .5s; }
+  .front-cover { border-radius: 0 1.3rem 1.3rem 0; }
+  .turn-back { display: grid; align-content: center; gap: 1.5rem; padding: 3rem 3.2rem; border-radius: 1.3rem 0 0 1.3rem; transform: rotateY(180deg); background: linear-gradient(270deg, rgb(13 19 48 / .2), transparent 2rem), repeating-linear-gradient(var(--paper) 0 2.4rem, var(--paper-shade) 2.4rem calc(2.4rem + 1px)); }
+  .turn-back h2 { font-size: 2.2rem; }
+  .turn-back ul { display: grid; gap: 1.3rem; }
+  .turn-back li { display: grid; grid-template-columns: 9.5rem minmax(0, 1fr); align-items: center; gap: 1.2rem; font-size: 1.1rem; }
+  .turn-back .stamp { justify-self: start; opacity: 1; font-size: 1.5rem; }
+  .turn-back .fits { color: var(--in-text); }
+  .turn-back .just { color: var(--out-text); transform: rotate(4deg); }
+  .turn-back .much { color: var(--bad-text); }
 }
 
 /* A receipt is read, then printed as entries */

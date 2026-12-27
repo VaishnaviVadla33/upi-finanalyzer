@@ -5,14 +5,14 @@
 {% macro card(url, look, title, text) %}<a class="peek {{ look }}" href="{{ url_for('start_demo', to=url) }}"><span class="peek-art" aria-hidden="true">{{ caller() }}</span><b>{{ title }}</b><span>{{ text }}</span></a>{% endmacro %}
 
 {% block content %}
-<div class="front">
-    <div class="front-left">
+<div class="front" id="book">
+    <div class="front-left" id="firstPage">
         <h1 class="foil">Check before you pay</h1>
         <p>FinAnalyzer reads your PhonePe receipts, works out what is safe to spend, and warns you before you pay too much.</p>
         <div class="row"><a class="btn main" href="/demo">Look around the demo</a><a class="btn" href="/auth?tab=signup">Create an account</a></div>
         <p class="small">The demo has made-up payments and needs no sign-up.</p>
     </div>
-    <div class="front-right" id="try">
+    <div class="front-right" id="try" tabindex="-1" inert>
         <h2>Can I buy this today?</h2>
         <div class="buys" role="group" aria-label="Choose something to buy">
             <button type="button" data-buy="120" aria-pressed="true">Lunch<b>₹120</b></button><button type="button" data-buy="340" aria-pressed="false">Movie<b>₹340</b></button><button type="button" data-buy="899" aria-pressed="false">Shoes<b>₹899</b></button>
@@ -23,8 +23,22 @@
         </div>
         <div class="verdict" role="status"><p class="stamp" id="tryStamp">It fits</p><p id="tryNote">You still have ₹272 for today.</p></div>
         <p class="small soft">Example with ₹392 safe to spend today.</p>
+        <button class="btn small" type="button" id="closeBook">Close the book</button>
     </div>
-    <div class="front-cover" aria-hidden="true"><b>FinAnalyzer</b><span>Spending tracker for PhonePe</span></div>
+    {# One sheet with two sides. Its back becomes the left page when the sheet is turned #}
+    <div class="turn">
+        <button class="turn-side front-cover" type="button" id="openBook"><b>Can I buy this today?</b><span>Try it with lunch, a movie or shoes</span><i class="btn">Open the book</i></button>
+        <div class="turn-side turn-back" id="backPage" inert>
+            <h2>How it decides</h2>
+            <ul>
+                <li><b class="stamp fits">It fits</b><span>Enough is left for the rest of today.</span></li>
+                <li><b class="stamp just">Just fits</b><span>Less than a quarter of today’s amount is left.</span></li>
+                <li><b class="stamp much">Too much</b><span>It costs more than what is left for today.</span></li>
+            </ul>
+            <p class="soft">In the app, it uses your own entries, bills and limits.</p>
+            <div class="row"><a class="btn main" href="/demo">Look around the demo</a><a class="btn" href="/auth?tab=signup">Create an account</a></div>
+        </div>
+    </div>
 </div>
 
 <section class="reader" id="reader">
@@ -98,6 +112,24 @@
 
 {% block scripts %}
 <script>
+// The book turns only when pressed. A page that cannot be seen cannot be reached with the keyboard either
+const wide = matchMedia('(min-width: 58rem)');
+function turnBook(open) {
+    byId('book').classList.toggle('open', open);
+    byId('book').classList.toggle('shut', !open);
+    seePages();
+    byId(open ? 'try' : 'openBook').focus({ preventScroll: true });
+}
+function seePages() {
+    const open = byId('book').classList.contains('open');
+    byId('try').inert = byId('backPage').inert = !open;
+    byId('openBook').inert = open;
+    byId('firstPage').inert = open && wide.matches;  // on wide screens the turned sheet lies on it
+}
+byId('openBook').onclick = () => turnBook(true);
+byId('closeBook').onclick = () => turnBook(false);
+wide.addEventListener('change', seePages);
+
 const TODAY = 392, buys = [...document.querySelectorAll('[data-buy]')];
 buys.forEach(button => button.onclick = () => {
     const cost = Number(button.dataset.buy), left = TODAY - cost, part = Math.max(0, left) / TODAY * 100;
