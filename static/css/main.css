@@ -616,15 +616,20 @@ dialog hr { border: 0; border-top: 1px solid var(--rule); margin: 1.25rem 0; }
   .open-page::before { inset: 0 auto 0 0; width: 1.6rem; height: auto; border-top: 0; border-left: 2px dashed var(--foil); background: linear-gradient(90deg, rgb(13 19 48 / .28), transparent); }
 }
 
-/* Shortcuts are tickets, with a notch on both sides and a line to tear along. All in the cover's colour */
-.tickets { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .6rem; filter: drop-shadow(0 6px 9px rgb(23 33 79 / .13)); }
-.tickets a { --notch: .42rem; --at: 3.4rem; --c: var(--cover); display: grid; grid-template-rows: var(--at) auto; justify-items: center; align-items: center; background: linear-gradient(var(--c), var(--c)) top / 100% var(--at) no-repeat, var(--paper); color: var(--ink); text-decoration: none; font-size: .93rem; text-align: center; border-radius: .7rem; -webkit-mask: radial-gradient(circle var(--notch) at 0 var(--at), transparent 96%, #000) 0 0 / 51% 100% no-repeat, radial-gradient(circle var(--notch) at 100% var(--at), transparent 96%, #000) 100% 0 / 51% 100% no-repeat; mask: radial-gradient(circle var(--notch) at 0 var(--at), transparent 96%, #000) 0 0 / 51% 100% no-repeat, radial-gradient(circle var(--notch) at 100% var(--at), transparent 96%, #000) 100% 0 / 51% 100% no-repeat; transition: transform .18s; }
-:root[data-theme="dark"] .tickets a { --c: #26357c; }
-.tickets .icon { width: 1.75rem; height: 1.75rem; color: var(--foil); transition: transform .18s; }
-.tickets b { font-weight: 600; width: calc(100% - 1.2rem); padding: .55rem 0 .6rem; margin-top: 1px; border-top: 2px dashed var(--rule-strong); align-self: start; white-space: nowrap; }
+/* Shortcuts are tickets: a stub with the picture, a line to tear along, and a notch at both ends of it */
+.tickets { --stub: var(--cover); --mark: var(--foil); display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .9rem; filter: drop-shadow(0 6px 9px rgb(23 33 79 / .13)); }
+:root[data-theme="dark"] .tickets { --stub: linear-gradient(150deg, #ffdf86, #f0c24b 45%, #d9a236); --mark: #17214f; filter: drop-shadow(0 8px 12px rgb(0 0 0 / .4)); }
+.tickets a { --notch: .45rem; --at: 4.4rem; display: grid; grid-template-columns: var(--at) minmax(0, 1fr); min-height: 4.9rem; background: var(--paper); color: var(--ink); text-decoration: none; border-radius: .8rem; transition: transform .18s; -webkit-mask: var(--holes); mask: var(--holes); --holes: radial-gradient(circle var(--notch) at var(--at) 0, transparent 96%, #000) 0 0 / 100% 51% no-repeat, radial-gradient(circle var(--notch) at var(--at) 100%, transparent 96%, #000) 0 100% / 100% 51% no-repeat; }
+:root[data-theme="dark"] .tickets a { background: linear-gradient(100deg, #26336f, #1a2450); }
+.tickets i { display: grid; place-items: center; background: var(--stub); border-right: 2px dashed color-mix(in srgb, var(--mark) 45%, transparent); }
+.tickets .icon { width: 1.9rem; height: 1.9rem; color: var(--mark); transition: transform .18s; }
+.tickets span { align-self: center; padding: .6rem .5rem .6rem 1rem; line-height: 1.25; }
+.tickets b { display: block; font-weight: 700; font-size: 1.08rem; }
+.tickets small { color: var(--ink-soft); font-size: .88rem; }
 .tickets a:hover { transform: translateY(-4px); }
 .tickets a:hover .icon { transform: scale(1.15); }
-.tickets a:focus-visible { outline: 3px solid var(--foil); outline-offset: -5px; }
+.tickets a:focus-visible { outline: 3px solid var(--action); outline-offset: -5px; }
+@media (min-width: 40.01rem) and (max-width: 74rem) { .tickets { grid-template-columns: 1fr 1fr; } }
 
 /* A page of the month, one box for each day */
 .days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: .3rem; margin-top: 1rem; }
@@ -666,8 +671,12 @@ dialog hr { border: 0; border-top: 1px solid var(--rule); margin: 1.25rem 0; }
 @media (max-width: 40rem) {
   .hero.open-cover { padding: 1.1rem 1.1rem 1.25rem; }
   .tickets { gap: .45rem; }
-  .tickets a { font-size: .84rem; }
-  .tickets b { width: calc(100% - .8rem); }
+  .tickets a { --at: 3.3rem; --notch: .4rem; grid-template: var(--at) auto / 1fr; min-height: 0; text-align: center; --holes: radial-gradient(circle var(--notch) at 0 var(--at), transparent 96%, #000) 0 0 / 51% 100% no-repeat, radial-gradient(circle var(--notch) at 100% var(--at), transparent 96%, #000) 100% 0 / 51% 100% no-repeat; }
+  .tickets i { border: 0; border-bottom: 2px dashed color-mix(in srgb, var(--mark) 45%, transparent); }
+  .tickets .icon { width: 1.7rem; height: 1.7rem; }
+  .tickets span { padding: .55rem .15rem .6rem; }
+  .tickets b { font-size: .86rem; font-weight: 600; white-space: nowrap; }
+  .tickets small { display: none; }
   .month-page { padding-inline: .8rem; }
   .days { gap: .22rem; }
   .day { min-height: 2.9rem; }
@@ -682,7 +691,11 @@ dialog hr { border: 0; border-top: 1px solid var(--rule); margin: 1.25rem 0; }
 
 /* ── First page: a bank book that opens ─────────────────────────────────── */
 .front { position: relative; display: grid; margin: 1.25rem 0 5rem; perspective: 2200px; border-radius: 1.3rem; box-shadow: 0 1px 0 4px var(--cover-deep), 0 40px 60px -30px rgb(13 19 48 / .6); }
-:root[data-theme="dark"] .front { --cover: #21307a; --cover-deep: #1a2662; box-shadow: 0 0 0 1px #44549f, 0 30px 50px -30px #000; }  /* lighter than the page, or the book disappears */
+:root[data-theme="dark"] .front { --cover: #131c4c; --cover-deep: #0e153a; box-shadow: 0 0 0 3px #c79a35, 0 0 60px -8px rgb(240 194 75 / .28), 0 40px 60px -30px #000; }  /* gold edge: dark blue on dark blue needs one */
+:root[data-theme="dark"] :is(.front-cover, .turn-back) { box-shadow: none; }
+:root[data-theme="dark"] .seal { opacity: .55; }
+:root[data-theme="dark"] .front-left { background-image: radial-gradient(110% 90% at 0 0, #3346a8, transparent 75%); }
+:root[data-theme="dark"] .front-cover { background: radial-gradient(90% 90% at 100% 0, #3a3f7c, #18225a 45%, var(--cover-deep)); }
 .front::after { content: ""; position: absolute; z-index: 3; top: -.35rem; right: 2.2rem; width: 1.7rem; height: 5.2rem; background: linear-gradient(90deg, #d9a92f, var(--foil) 45%, #d9a92f); clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 82%, 0 100%); }  /* ribbon */
 .front-left, .promise { position: relative; isolation: isolate; overflow: hidden; background: var(--cover) radial-gradient(120% 90% at 0 0, rgb(255 255 255 / .1), transparent 60%); color: var(--cover-ink); }
 .front-left { border-radius: 1.3rem 1.3rem 0 0; padding: 2rem 1.4rem 2.2rem; display: grid; align-content: center; justify-items: start; gap: 1.2rem; }
@@ -693,7 +706,9 @@ dialog hr { border: 0; border-top: 1px solid var(--rule); margin: 1.25rem 0; }
 @keyframes turn { to { transform: rotate(1turn); } }
 .front-left h1 { font-size: clamp(3.1rem, 14vw, 5.6rem); font-weight: 800; font-stretch: 76%; line-height: .95; color: var(--foil); padding-bottom: .06em; }
 .front-left p { font-size: 1.15rem; max-width: 36ch; }
-.front-left .small { font-size: .95rem; color: var(--cover-soft); }
+.front-left .small { font-size: .95rem; color: var(--cover-soft); max-width: none; }
+/* The lines stay below the text */
+@media (min-width: 58rem) { .front-left::before { --wave: 25rem; bottom: -.5rem; } }
 :is(.front-left, .promise, .turn-back) .btn { min-height: 3.2rem; border-color: var(--foil); color: var(--foil); background: color-mix(in srgb, var(--cover) 88%, transparent); }
 :is(.front-left, .promise, .turn-back) .btn:hover { background: color-mix(in srgb, var(--cover) 80%, #fff); }
 :is(.front-left, .promise, .turn-back) .btn.main { background: var(--foil); color: #17214f; }
@@ -731,8 +746,8 @@ dialog hr { border: 0; border-top: 1px solid var(--rule); margin: 1.25rem 0; }
 .front-cover { width: 100%; border: 0; isolation: isolate; display: grid; place-content: center; justify-items: center; gap: .5rem; text-align: center; padding: 1.5rem; background: var(--cover-deep); color: var(--cover-soft); }
 .front-cover b { font-size: clamp(2rem, 8vw, 2.7rem); font-weight: 800; font-stretch: 78%; color: var(--foil); line-height: 1.05; }
 .front-cover { box-shadow: 0 0 0 1px var(--cover-deep); }
-/* The stitched fold, so the closed book is clearly one book with two halves */
-.front .front-cover { border: 0 dashed color-mix(in srgb, var(--foil) 70%, transparent); border-top-width: 2px; }
+/* The fold is a groove, not a line */
+.groove { position: absolute; inset: 0 0 auto; height: 1.4rem; background: linear-gradient(rgb(0 0 0 / .5), transparent); }
 /* A folded corner shows the page below */
 .corner { position: absolute; right: 0; bottom: 0; width: 4.2rem; height: 4.2rem; background: linear-gradient(135deg, var(--foil) 0 calc(50% - 3px), #a87d16 calc(50% - 3px) 50%, var(--paper) 50%); border-top-left-radius: .7rem; box-shadow: -5px -5px 12px rgb(0 0 0 / .4); transition: width .3s, height .3s; }
 .front-cover:is(:hover, :focus-visible) .corner { width: 6rem; height: 6rem; }
@@ -742,7 +757,7 @@ dialog hr { border: 0; border-top: 1px solid var(--rule); margin: 1.25rem 0; }
 .turn-back { display: grid; align-content: center; gap: 1.6rem; isolation: isolate; color: var(--cover-ink); background: var(--cover) radial-gradient(110% 90% at 100% 100%, rgb(255 255 255 / .12), transparent 60%); box-shadow: 0 0 0 1px var(--cover); }
 /* The same lines as the first page, now along the top, inside a gold frame */
 .turn-back::before { bottom: auto; top: -2rem; opacity: .2; }
-.turn-back .frame { position: absolute; inset: 1.1rem; border: 1px solid color-mix(in srgb, var(--foil) 55%, transparent); border-radius: .8rem; pointer-events: none; }
+:is(.turn-back, .front-cover) .frame { position: absolute; inset: 1.1rem; border: 1px solid color-mix(in srgb, var(--foil) 55%, transparent); border-radius: .8rem; pointer-events: none; }
 .turn-back h2 { font-size: clamp(2.6rem, 4.4vw, 3.6rem); font-weight: 800; font-stretch: 76%; line-height: 1; color: var(--foil); }
 .turn-back .soft { color: var(--cover-soft); }
 .pay-map { width: 100%; max-width: 32rem; justify-self: center; }
@@ -798,16 +813,16 @@ dialog hr { border: 0; border-top: 1px solid var(--rule); margin: 1.25rem 0; }
 }
 @media (min-width: 58rem) {
   .front { grid-template-columns: repeat(2, minmax(0, 1fr)); min-height: 38rem; }
-  .front-left { border-radius: 1.3rem 0 0 1.3rem; padding: 3rem 3.2rem; gap: 1.5rem; }
+  .front-left { border-radius: 1.3rem 0 0 1.3rem; padding: 3rem 3.2rem 9.5rem; gap: 1.5rem; }
   .front-left p { font-size: 1.25rem; }
   .front-right { grid-area: 1 / 2; border-radius: 0 1.3rem 1.3rem 0; padding: 2rem 3rem; }
   .front-right::before { inset: 0 auto 0 0; width: 2rem; height: auto; border-top: 0; border-left: 2px dashed var(--foil); background: linear-gradient(90deg, rgb(13 19 48 / .28), transparent); }
+  .groove { inset: 0 auto 0 0; width: 2.4rem; height: auto; background: linear-gradient(90deg, rgb(0 0 0 / .5), transparent); }
   .turn { grid-area: 1 / 2; transform-origin: left; }
   .front.open .turn { transform: rotateY(-180deg); }
   .front:not(.open) .turn:hover { transform: rotateY(-9deg); transition-duration: .5s; }
   .front-cover { border-radius: 0 1.3rem 1.3rem 0; }
   .turn-back { gap: 1.1rem; padding: 2.4rem 3.2rem; border-radius: 1.3rem 0 0 1.3rem; transform: rotateY(180deg); }
-  .front .front-cover { border-width: 0 0 0 2px; }
   .front::after { opacity: 0; transition: opacity .2s calc(var(--turn) - .2s); }
   .front.open::after { opacity: 1; transition-delay: 0s; }
 }

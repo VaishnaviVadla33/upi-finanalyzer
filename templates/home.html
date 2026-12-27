@@ -25,8 +25,9 @@
     </section>
 
     <nav class="tickets" aria-label="Shortcuts">
-        <a href="/group?add">{{ ui.icon('people') }}<b>Split a bill</b></a><a href="/plan">{{ ui.icon('plan') }}<b>Bills</b></a>
-        <a href="/map">{{ ui.icon('map') }}<b>People</b></a><a href="/analytics">{{ ui.icon('chart') }}<b>Charts</b></a>
+        {% for url, icon, name, hint in [('/group?add', 'people', 'Split a bill', 'Share a cost'), ('/plan', 'plan', 'Bills', 'What is due'), ('/map', 'map', 'People', 'Who you pay'), ('/analytics', 'chart', 'Charts', 'Where it goes')] %}
+        <a href="{{ url }}"><i>{{ ui.icon(icon) }}</i><span><b>{{ name }}</b><small>{{ hint }}</small></span></a>
+        {% endfor %}
     </nav>
 
     <div class="home-cols">
