@@ -546,7 +546,7 @@ input.pay-amount:not([type=checkbox]) { font-family: var(--print); font-size: 2r
 .group-top h2 { color: var(--cover-ink); overflow-wrap: anywhere; }
 .group-top #groupAbout { color: var(--cover-soft); overflow-wrap: anywhere; }
 .group-top .owed-label { margin-top: 1rem; color: var(--cover-soft); }
-@media (min-width: 70rem) { .group-top .hero-actions { grid-row: 1 / span 4; align-self: center; } }
+@media (min-width: 70rem) { .group-top .hero-top { grid-column: 1 / -1; } .group-top .hero-actions { grid-row: 2 / span 3; } }
 #tabs { margin: 0; }
 #panel > .place-tabs, dialog .place-tabs { margin-bottom: 0; }
 dialog .place-tabs { width: 100%; }
@@ -708,8 +708,6 @@ dialog hr { border: 0; border-top: 1px solid var(--rule); margin: 1.25rem 0; }
 /* Side by side, only the left page has lines. Stacked, the upper page has the circle and the lower one the lines, so they never meet at the fold */
 @media (min-width: 58rem) { .front-cover::before { display: none; } }
 /* The round pattern of a banknote, in the book's top right corner */
-.seal { position: absolute; z-index: -1; right: -8rem; top: -9rem; width: 23rem; aspect-ratio: 1; background: url(../img/rosette.svg) center / contain; opacity: .26; animation: turn 240s linear infinite; }
-@keyframes turn { to { transform: rotate(1turn); } }
 .front-left h1 { font-size: clamp(3.1rem, 14vw, 5.6rem); font-weight: 800; font-stretch: 76%; line-height: .95; color: var(--foil); padding-bottom: .06em; }
 .front-left p { font-size: 1.15rem; max-width: 36ch; }
 .front-left .small { font-size: .95rem; color: var(--cover-soft); max-width: none; }
@@ -775,8 +773,8 @@ dialog hr { border: 0; border-top: 1px solid var(--rule); margin: 1.25rem 0; }
 .pay-map rect { fill: transparent; }  /* makes small coins easy to press */
 .pay-map g { cursor: pointer; }
 .pay-map g:focus { outline: 0; }
+.pay-map g:is(:hover, [aria-pressed=true]) circle:not(.edge) { fill: #ffe7a0; stroke: var(--cover-ink); stroke-width: 3; }
 .pay-map g:focus-visible circle:not(.edge) { stroke: #fff; stroke-width: 5; paint-order: stroke; }
-.pay-map g:is(:hover, [aria-pressed=true]) circle:not(.edge) { fill: #fff; }
 .pay-map g[aria-pressed=true] text { fill: var(--foil); }
 .pay-note { display: grid; gap: .2rem; }
 .pay-note b { font-size: 1.3rem; }
@@ -788,8 +786,6 @@ dialog hr { border: 0; border-top: 1px solid var(--rule); margin: 1.25rem 0; }
   .turn { transform-origin: top; }
   .front.open .turn { transform: rotateX(180deg); }
   .front-cover, .front-right { border-radius: 0 0 1.3rem 1.3rem; }
-  .front-cover .seal { display: none; }
-  .front-left::before { left: auto; right: -8rem; top: -8rem; bottom: auto; width: 21rem; height: 21rem; background: url(../img/rosette.svg) center / contain; animation: turn 240s linear infinite; }
   .turn-back { padding: 1.7rem 1.6rem; border-radius: 1.3rem 1.3rem 0 0; transform: rotateX(180deg); }
   .turn-back { gap: .9rem; }
   .pay-map { height: 12rem; }
@@ -938,11 +934,10 @@ dialog hr { border: 0; border-top: 1px solid var(--rule); margin: 1.25rem 0; }
   .users dl { grid-column: auto; grid-row: auto; grid-template-columns: 7.5rem 7.5rem 8.5rem; }
 }
 
-/* ── Dark mode: a gold book with cream pages on a navy desk ─────────────────
-   Light mode is a navy book on a pale desk. Here the colours change places, so the book still stands out. */
+/* ── Dark mode: an emerald book with cream pages on a navy desk ─────────────
+   A navy book would disappear on a navy desk, so the cover turns green. */
 :root[data-theme="dark"] :is(.hero, .admin-top, .opening-cover, .front, .promise, .reader-art) {
-  --cover: #ecbd48; --cover-deep: #d9a534; --cover-ink: #17214f; --cover-soft: #45390f;
-  --foil: #17214f; --foil-ink: #ffe9b3; --foil-bright: #2b3b8d;
+  --cover: #0c5a48; --cover-deep: #094638; --cover-ink: #f3faf6; --cover-soft: #bfe0d3; --foil-ink: #12352c;
 }
 :root[data-theme="dark"] :is(.open-page, .front-right, .corner, .tickets a, .torn, .peek) {
   --paper: #fcf5e1; --paper-shade: #f1e6c8; --rule: #dfd2ac; --rule-strong: #a08f5c; --ink: #17214f; --ink-soft: #585338;
@@ -950,21 +945,11 @@ dialog hr { border: 0; border-top: 1px solid var(--rule); margin: 1.25rem 0; }
   --in: #00754e; --out: #e8743b; --in-text: #00633f; --out-text: #a93f0d; --stamp: #7a2a7e; --warn-paper: #fbeeda; --bad-text: #a3231d;
   color: var(--ink); color-scheme: light;
 }
-:root[data-theme="dark"] .hero .btn:not(.main) { border-color: rgb(23 33 79 / .55); }
-:root[data-theme="dark"] :is(.open-cover, .front-left, .front-cover, .promise, .turn-back)::before, :root[data-theme="dark"] .seal { filter: brightness(.25); }
-:root[data-theme="dark"] :is(.front-left, .promise, .turn-back) :focus-visible { outline-color: #17214f; }
-:root[data-theme="dark"] .front::after { background: linear-gradient(90deg, #1b2a6b, #3148b5 45%, #1b2a6b); }
-:root[data-theme="dark"] .pay-map .edge { stroke: #ffe9b3; }
-:root[data-theme="dark"] .slip { --foil: #f0c24b; }
-:root[data-theme="dark"] .promise::before { opacity: .12; }
-:root[data-theme="dark"] .groove { opacity: .45; }
-:root[data-theme="dark"] .tickets { --stub: #2c40a5; --mark: #f0c24b; }
+:root[data-theme="dark"] .tickets { --stub: #0c5a48; }
 :root[data-theme="dark"] :is(.sheet, .admin-user) :is(h1, h2):not(.torn *) { color: #f6d888; }
 :root[data-theme="dark"] .glance .leaf, :root[data-theme="dark"] .split-list .leaf { --cover: #f0c24b; --cover-ink: #17214f; }
 :root[data-theme="dark"] .tabs [aria-current] { background: #f0c24b; color: #17214f; }
 :root[data-theme="dark"] .tabs [aria-current] small { color: #45390f; }
 :root[data-theme="dark"] [role=tab][aria-selected=true] { background: #f0c24b; color: #17214f; }
 :root[data-theme="dark"] .phone-bar [aria-current]:not(.add) { color: #f0c24b; }
-@media (forced-colors: none) {
-  :root[data-theme="dark"] .foil { background-image: linear-gradient(100deg, #17214f 0 38%, #5468cf 50%, #17214f 62% 100%); }
-}
+@media (max-width: 57.99rem) { .front-left::before { --wave: 11rem; } }  /* keeps the lines below the small print */
