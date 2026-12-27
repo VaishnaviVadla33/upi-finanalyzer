@@ -687,7 +687,8 @@ dialog hr { border: 0; border-top: 1px solid var(--rule); margin: 1.25rem 0; }
 .front::after { content: ""; position: absolute; z-index: 3; top: -.35rem; right: 2.2rem; width: 1.7rem; height: 5.2rem; background: linear-gradient(90deg, #d9a92f, var(--foil) 45%, #d9a92f); clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 82%, 0 100%); }  /* ribbon */
 .front-left, .promise { position: relative; isolation: isolate; overflow: hidden; background: var(--cover) radial-gradient(120% 90% at 0 0, rgb(255 255 255 / .1), transparent 60%); color: var(--cover-ink); }
 .front-left { border-radius: 1.3rem 1.3rem 0 0; padding: 2rem 1.4rem 2.2rem; display: grid; align-content: center; justify-items: start; gap: 1.2rem; }
-.front-left::before { background-position: 100% 0; }  /* so the lines carry on across the fold */
+/* Side by side, only the left page has lines. Stacked, the upper page has the circle and the lower one the lines, so they never meet at the fold */
+@media (min-width: 58rem) { .front-cover::before { display: none; } }
 /* The round pattern of a banknote, in the book's top right corner */
 .seal { position: absolute; z-index: -1; right: -8rem; top: -9rem; width: 23rem; aspect-ratio: 1; background: url(../img/rosette.svg) center / contain; opacity: .26; animation: turn 240s linear infinite; }
 @keyframes turn { to { transform: rotate(1turn); } }
@@ -765,6 +766,8 @@ dialog hr { border: 0; border-top: 1px solid var(--rule); margin: 1.25rem 0; }
   .turn { transform-origin: top; }
   .front.open .turn { transform: rotateX(180deg); }
   .front-cover, .front-right { border-radius: 0 0 1.3rem 1.3rem; }
+  .front-cover .seal { display: none; }
+  .front-left::before { left: auto; right: -8rem; top: -8rem; bottom: auto; width: 21rem; height: 21rem; background: url(../img/rosette.svg) center / contain; animation: turn 240s linear infinite; }
   .turn-back { padding: 1.7rem 1.6rem; border-radius: 1.3rem 1.3rem 0 0; transform: rotateX(180deg); }
   .turn-back { gap: .9rem; }
   .pay-map { height: 12rem; }
@@ -870,7 +873,6 @@ dialog hr { border: 0; border-top: 1px solid var(--rule); margin: 1.25rem 0; }
   .promise .btn { flex: 1 1 100%; }
   .front::after { right: 1rem; width: 1.35rem; height: 3.6rem; }
   :is(.front-left, .front-cover, .promise, .turn-back)::before { --wave: 34rem; }
-  .seal { width: 17rem; right: -7rem; top: -8rem; }
   .open-cover::before { --wave: 18rem; --in: 9.5rem; }
   .front { margin-bottom: 3rem; }
   .public section { margin-bottom: 3rem; }
